@@ -64,6 +64,7 @@ pub struct ArmApp {
     pub cmd_palette_open: bool,
     pub cmd_palette_query: String,
     pub sidebar_visible: bool,
+    pub sidebar_width: f32,
     pub ui_zoom: f32,
     pub audit_log: Vec<String>,
 }
@@ -132,6 +133,7 @@ impl ArmApp {
             cmd_palette_open: false,
             cmd_palette_query: String::new(),
             sidebar_visible: true,
+            sidebar_width: 290.0,
             ui_zoom: 1.0,
             audit_log: vec!["Session Nexus Risk démarrée".into()],
         }
@@ -903,17 +905,13 @@ impl eframe::App for ArmApp {
 
         let lbl = Labels::new(self.project.language, self.project.project_type);
         if self.sidebar_visible {
-            egui::SidePanel::left("nav_panel")
-                .resizable(true)
-                .default_width(290.0)
-                .min_width(220.0)
-                .max_width(440.0)
+            let panel_resp = egui::SidePanel::left("nav_panel")
+                .resizable(false)
+                .exact_width(self.sidebar_width)
                 .show(ctx, |ui| {
-                let panel_w = ui.available_width();
-                let inner_w = (panel_w - 14.0).max(180.0);
-                egui::ScrollArea::vertical()
+                let inner_w = (self.sidebar_width - 22.0).max(180.0);
+                egui::ScrollArea::both()
                     .auto_shrink([false, false])
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
                     .show(ui, |ui| {
                     ui.set_width(inner_w);
                     ui.set_max_width(inner_w);
@@ -1237,6 +1235,34 @@ impl eframe::App for ArmApp {
                 }
                 });
             });
+
+            // Interactive 6px drag splitter on the right edge of the left sidebar
+            let panel_rect = panel_resp.response.rect;
+            let splitter_rect = egui::Rect::from_min_max(
+                egui::pos2(panel_rect.max.x - 3.0, panel_rect.min.y),
+                egui::pos2(panel_rect.max.x + 3.0, panel_rect.max.y),
+            );
+            egui::Area::new(egui::Id::new("nav_panel_splitter"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(splitter_rect.min)
+                .show(ctx, |ui| {
+                    let (r, drag_resp) = ui.allocate_exact_size(splitter_rect.size(), egui::Sense::drag());
+                    if drag_resp.hovered() || drag_resp.dragged() {
+                        ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                        let col = if ui.visuals().dark_mode {
+                            crate::ui_kit::NAVY_LIGHT
+                        } else {
+                            crate::ui_kit::NAVY
+                        };
+                        ui.painter().line_segment(
+                            [egui::pos2(r.center().x, r.min.y), egui::pos2(r.center().x, r.max.y)],
+                            egui::Stroke::new(2.0_f32, col),
+                        );
+                    }
+                    if drag_resp.dragged() {
+                        self.sidebar_width = (self.sidebar_width + drag_resp.drag_delta().x).clamp(220.0, 480.0);
+                    }
+                });
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
