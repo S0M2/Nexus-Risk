@@ -909,7 +909,9 @@ impl eframe::App for ArmApp {
                 .min_width(230.0)
                 .max_width(440.0)
                 .show(ctx, |ui| {
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                let panel_w = ui.available_width();
+                egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_max_width(panel_w);
                 ui.horizontal(|ui| {
                     if crate::ui_kit::tab_pill(ui, self.active_tab == NavTab::Overview, lbl.t("Projets", "Projects")).clicked() {
                         self.active_tab = NavTab::Overview;
