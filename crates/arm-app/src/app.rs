@@ -910,8 +910,9 @@ impl eframe::App for ArmApp {
                 .exact_width(self.sidebar_width)
                 .show(ctx, |ui| {
                 let inner_w = (self.sidebar_width - 22.0).max(180.0);
-                egui::ScrollArea::vertical()
+                egui::ScrollArea::both()
                     .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                     ui.set_width(inner_w);
                     ui.set_max_width(inner_w);
