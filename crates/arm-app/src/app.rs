@@ -954,9 +954,22 @@ impl eframe::App for ArmApp {
                 );
                 ui.add_space(6.0);
 
+                let dark = ui.visuals().dark_mode;
                 let acc_btn = |ui: &mut egui::Ui, active: bool, title: &str| -> bool {
-                    let bg = if active { ws_col } else { egui::Color32::from_rgb(214, 219, 226) };
-                    let fg = if active { egui::Color32::WHITE } else { egui::Color32::from_rgb(30, 41, 59) };
+                    let bg = if active {
+                        ws_col
+                    } else if dark {
+                        egui::Color32::from_rgb(34, 42, 56)
+                    } else {
+                        egui::Color32::from_rgb(214, 219, 226)
+                    };
+                    let fg = if active {
+                        egui::Color32::WHITE
+                    } else if dark {
+                        egui::Color32::from_rgb(216, 224, 236)
+                    } else {
+                        egui::Color32::from_rgb(30, 41, 59)
+                    };
                     ui.add_sized(
                         egui::vec2(ui.available_width(), 24.0),
                         egui::Button::new(egui::RichText::new(title).color(fg).strong().size(12.0))
@@ -965,9 +978,11 @@ impl eframe::App for ArmApp {
                     ).clicked()
                 };
                 let listbox = |ui: &mut egui::Ui, add_fn: &mut dyn FnMut(&mut egui::Ui)| {
+                    let lb_bg = if dark { egui::Color32::from_rgb(26, 33, 44) } else { egui::Color32::from_rgb(207, 217, 230) };
+                    let lb_border = if dark { egui::Color32::from_rgb(56, 68, 86) } else { egui::Color32::from_rgb(176, 190, 208) };
                     egui::Frame::new()
-                        .fill(egui::Color32::from_rgb(207, 217, 230))
-                        .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(176, 190, 208)))
+                        .fill(lb_bg)
+                        .stroke(egui::Stroke::new(1.0_f32, lb_border))
                         .corner_radius(3.0)
                         .inner_margin(egui::Margin::same(5))
                         .show(ui, |ui| {
@@ -982,12 +997,21 @@ impl eframe::App for ArmApp {
                     }
                     if self.ws1_accordion == 0 {
                         let t0 = lbl.t("Définir les objectifs et le cadre temporel", "Objectives & Timeframe");
-                        if ui.button(t0).clicked() {
-                            self.open_or_focus_tab(t0, NavTab::Workshop1, 0);
-                        }
                         let t1 = lbl.t("Planifier les ateliers", "Plan Workshops");
-                        if ui.button(t1).clicked() {
-                            self.open_or_focus_tab(t1, NavTab::Workshop1, 1);
+                        let mut sub = self.ws1_subtab;
+                        let mut open_t: Option<(&str, usize)> = None;
+                        listbox(ui, &mut |ui| {
+                            if crate::ui_kit::sidebar_item(ui, sub == 0, t0, ws_col) {
+                                sub = 0;
+                                open_t = Some((t0, 0));
+                            }
+                            if crate::ui_kit::sidebar_item(ui, sub == 1, t1, ws_col) {
+                                sub = 1;
+                                open_t = Some((t1, 1));
+                            }
+                        });
+                        if let Some((title, idx)) = open_t {
+                            self.open_or_focus_tab(title, NavTab::Workshop1, idx);
                         }
                     }
 
@@ -1211,9 +1235,12 @@ impl eframe::App for ArmApp {
             if !self.open_tabs.is_empty() {
                 let mut to_activate: Option<usize> = None;
                 let mut to_close: Option<usize> = None;
+                let dark_tabs = ui.visuals().dark_mode;
+                let bar_bg = if dark_tabs { egui::Color32::from_rgb(22, 28, 38) } else { egui::Color32::from_rgb(232, 237, 245) };
+                let bar_border = if dark_tabs { egui::Color32::from_rgb(56, 68, 86) } else { crate::ui_kit::BORDER };
                 egui::Frame::new()
-                    .fill(egui::Color32::from_rgb(232, 237, 245))
-                    .stroke(egui::Stroke::new(1.0_f32, crate::ui_kit::BORDER))
+                    .fill(bar_bg)
+                    .stroke(egui::Stroke::new(1.0_f32, bar_border))
                     .inner_margin(egui::Margin::symmetric(6, 4))
                     .show(ui, |ui| {
                         egui::ScrollArea::horizontal().id_salt("open_tabs_bar").show(ui, |ui| {
@@ -1223,21 +1250,27 @@ impl eframe::App for ArmApp {
                                     let is_active = idx == self.active_open_tab
                                         && self.active_tab == ot.tab;
                                     let bg = if is_active {
-                                        egui::Color32::WHITE
+                                        if dark_tabs { egui::Color32::from_rgb(38, 52, 74) } else { egui::Color32::WHITE }
+                                    } else if dark_tabs {
+                                        egui::Color32::from_rgb(28, 35, 46)
                                     } else {
                                         egui::Color32::from_rgb(218, 226, 238)
                                     };
                                     let fg = if is_active {
-                                        crate::ui_kit::NAVY
+                                        if dark_tabs { egui::Color32::WHITE } else { crate::ui_kit::NAVY }
+                                    } else if dark_tabs {
+                                        egui::Color32::from_rgb(190, 202, 218)
                                     } else {
                                         egui::Color32::from_rgb(55, 65, 81)
                                     };
+                                    let tab_border = if is_active {
+                                        if dark_tabs { crate::ui_kit::NAVY_LIGHT } else { crate::ui_kit::NAVY }
+                                    } else {
+                                        bar_border
+                                    };
                                     egui::Frame::new()
                                         .fill(bg)
-                                        .stroke(egui::Stroke::new(
-                                            1.0_f32,
-                                            if is_active { crate::ui_kit::NAVY } else { crate::ui_kit::BORDER },
-                                        ))
+                                        .stroke(egui::Stroke::new(1.0_f32, tab_border))
                                         .corner_radius(4.0)
                                         .inner_margin(egui::Margin::symmetric(8, 3))
                                         .show(ui, |ui| {

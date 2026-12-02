@@ -23,6 +23,17 @@ pub fn apply_theme(ctx: &egui::Context, dark: bool) {
 
     if dark {
         let mut v = egui::Visuals::dark();
+        let dark_border = egui::Color32::from_rgb(56, 68, 86);
+        v.panel_fill = egui::Color32::from_rgb(20, 25, 33);
+        v.window_fill = egui::Color32::from_rgb(26, 32, 42);
+        v.extreme_bg_color = egui::Color32::from_rgb(15, 19, 25);
+        v.faint_bg_color = egui::Color32::from_rgb(31, 38, 50);
+        v.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(28, 35, 46);
+        v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, dark_border);
+        v.widgets.inactive.bg_fill = egui::Color32::from_rgb(36, 44, 58);
+        v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, dark_border);
+        v.widgets.hovered.bg_fill = egui::Color32::from_rgb(48, 60, 78);
+        v.widgets.active.bg_fill = egui::Color32::from_rgb(56, 74, 98);
         v.selection.bg_fill = NAVY_LIGHT;
         v.selection.stroke = egui::Stroke::new(1.0_f32, egui::Color32::WHITE);
         style.visuals = v;
@@ -48,13 +59,18 @@ pub fn apply_theme(ctx: &egui::Context, dark: bool) {
 
 /// High-contrast selectable pill button (never dark-on-dark).
 pub fn tab_pill(ui: &mut egui::Ui, selected: bool, label: &str) -> egui::Response {
+    let dark = ui.visuals().dark_mode;
     let bg = if selected {
-        NAVY
+        if dark { NAVY_LIGHT } else { NAVY }
+    } else if dark {
+        egui::Color32::from_rgb(38, 46, 60)
     } else {
         egui::Color32::from_rgb(230, 236, 245)
     };
     let fg = if selected {
         egui::Color32::WHITE
+    } else if dark {
+        egui::Color32::from_rgb(216, 224, 236)
     } else {
         egui::Color32::from_rgb(30, 41, 59)
     };
@@ -281,10 +297,11 @@ pub fn sidebar_item(ui: &mut egui::Ui, selected: bool, label: &str, accent: egui
     let desired_size = egui::vec2(ui.available_width(), 26.0);
     let (rect, response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
     if ui.is_rect_visible(rect) {
+        let dark = ui.visuals().dark_mode;
         let bg = if selected {
-            egui::Color32::from_rgb(222, 232, 246)
+            if dark { egui::Color32::from_rgb(42, 62, 88) } else { egui::Color32::from_rgb(222, 232, 246) }
         } else if response.hovered() {
-            egui::Color32::from_rgb(235, 240, 248)
+            if dark { egui::Color32::from_rgb(48, 56, 68) } else { egui::Color32::from_rgb(235, 240, 248) }
         } else {
             egui::Color32::TRANSPARENT
         };
@@ -294,7 +311,9 @@ pub fn sidebar_item(ui: &mut egui::Ui, selected: bool, label: &str, accent: egui
             ui.painter().rect_filled(bar, 2.0, accent);
         }
         let text_col = if selected {
-            NAVY
+            if dark { egui::Color32::from_rgb(235, 242, 252) } else { NAVY }
+        } else if dark {
+            egui::Color32::from_rgb(208, 216, 228)
         } else {
             egui::Color32::from_rgb(45, 55, 72)
         };
@@ -340,12 +359,14 @@ pub fn badge(ui: &mut egui::Ui, text: &str, rgb: [u8; 3]) {
         });
 }
 
-/// Clean white card container with subtle border that expands to the full available width.
+/// Clean card container with subtle border that expands to the full available width.
 pub fn card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
-    let target_w = (ui.available_width() - 4.0).max(680.0);
+    let dark = ui.visuals().dark_mode;
+    let border_col = if dark { egui::Color32::from_rgb(58, 70, 88) } else { BORDER };
+    let target_w = (ui.available_width() - 4.0).max(520.0);
     egui::Frame::new()
         .fill(ui.visuals().window_fill)
-        .stroke(egui::Stroke::new(1.0_f32, BORDER))
+        .stroke(egui::Stroke::new(1.0_f32, border_col))
         .corner_radius(6.0)
         .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {

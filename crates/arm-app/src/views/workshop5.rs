@@ -31,72 +31,88 @@ fn show_rtp(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
     egui::CollapsingHeader::new(lbl.t("Traitement des scénarios de risque", "Risk Scenarios Treatment"))
         .default_open(true)
         .show(ui, |ui| {
-            egui::Grid::new("ws5_rs_treatment_grid")
-                .striped(true)
-                .spacing([10.0, 6.0])
-                .show(ui, |ui| {
-                    ui.strong(lbl.t("Scénario de risque", "Risk Scenario"));
-                    ui.strong(lbl.t("Niveau initial", "Initial Level"));
-                    ui.strong(lbl.t("Choix de traitement", "Treatment Choice"));
-                    ui.strong(lbl.t("Responsables", "Owners"));
-                    ui.strong(lbl.t("Commentaire", "Comment"));
-                    ui.end_row();
+            crate::ui_kit::card(ui, |ui| {
+                crate::ui_kit::data_table(ui, "ws5_rs_treatment_grid")
+                    .column(egui_extras::Column::exact(36.0).resizable(false))
+                    .column(egui_extras::Column::initial(220.0).at_least(120.0).resizable(true))
+                    .column(egui_extras::Column::initial(110.0).at_least(70.0).resizable(true))
+                    .column(egui_extras::Column::initial(150.0).at_least(90.0).resizable(true))
+                    .column(egui_extras::Column::initial(145.0).at_least(90.0).resizable(true))
+                    .column(egui_extras::Column::remainder().at_least(140.0))
+                    .header(26.0, |mut header| {
+                        crate::ui_kit::table_header_cell(&mut header, "#");
+                        crate::ui_kit::table_header_cell(&mut header, lbl.t("Scénario de risque", "Risk Scenario"));
+                        crate::ui_kit::table_header_cell(&mut header, lbl.t("Niveau initial", "Initial Level"));
+                        crate::ui_kit::table_header_cell(&mut header, lbl.t("Choix de traitement", "Treatment Choice"));
+                        crate::ui_kit::table_header_cell(&mut header, lbl.t("Responsables", "Owners"));
+                        crate::ui_kit::table_header_cell(&mut header, lbl.t("Commentaire", "Comment"));
+                    })
+                    .body(|mut body| {
+                        let mut row_num = 1usize;
+                        for (ss_idx, ss) in app.project.strategic_scenarios.iter_mut().enumerate() {
+                            for (rs_idx, rs) in ss.risk_scenarios.iter_mut().enumerate() {
+                                let rl_name = rs
+                                    .retained_risk_level_id
+                                    .as_deref()
+                                    .and_then(|id| risk_levels.iter().find(|r| r.meta.uuid == id))
+                                    .map(|r| r.meta.name.as_str())
+                                    .unwrap_or("-");
+                                let tc_name = rs
+                                    .treatment_choice_id
+                                    .as_deref()
+                                    .and_then(|id| treatment_choices.iter().find(|t| t.meta.uuid == id))
+                                    .map(|t| t.meta.name.as_str())
+                                    .unwrap_or("-");
 
-                    for (ss_idx, ss) in app.project.strategic_scenarios.iter_mut().enumerate() {
-                        for (rs_idx, rs) in ss.risk_scenarios.iter_mut().enumerate() {
-                            ui.label(&rs.meta.name);
-
-                            let rl_name = rs
-                                .retained_risk_level_id
-                                .as_deref()
-                                .and_then(|id| risk_levels.iter().find(|r| r.meta.uuid == id))
-                                .map(|r| r.meta.name.as_str())
-                                .unwrap_or("-");
-                            ui.label(rl_name);
-
-                            let tc_name = rs
-                                .treatment_choice_id
-                                .as_deref()
-                                .and_then(|id| treatment_choices.iter().find(|t| t.meta.uuid == id))
-                                .map(|t| t.meta.name.as_str())
-                                .unwrap_or("-");
-                            egui::ComboBox::from_id_salt(format!("ws5_rs_tc_{ss_idx}_{rs_idx}"))
-                                .selected_text(tc_name)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut rs.treatment_choice_id, None, "-");
-                                    for tc in &treatment_choices {
-                                        ui.selectable_value(
-                                            &mut rs.treatment_choice_id,
-                                            Some(tc.meta.uuid.clone()),
-                                            &tc.meta.name,
-                                        );
-                                    }
+                                body.row(30.0, |mut row| {
+                                    crate::ui_kit::table_index_cell(&mut row, row_num, false);
+                                    crate::ui_kit::table_cell(&mut row, false, |ui| {
+                                        ui.label(&rs.meta.name);
+                                    });
+                                    crate::ui_kit::table_cell(&mut row, false, |ui| {
+                                        ui.strong(rl_name);
+                                    });
+                                    crate::ui_kit::table_cell(&mut row, false, |ui| {
+                                        egui::ComboBox::from_id_salt(format!("ws5_rs_tc_{ss_idx}_{rs_idx}"))
+                                            .width((ui.available_width() - 8.0).max(75.0))
+                                            .selected_text(tc_name)
+                                            .show_ui(ui, |ui| {
+                                                ui.selectable_value(&mut rs.treatment_choice_id, None, "-");
+                                                for tc in &treatment_choices {
+                                                    ui.selectable_value(
+                                                        &mut rs.treatment_choice_id,
+                                                        Some(tc.meta.uuid.clone()),
+                                                        &tc.meta.name,
+                                                    );
+                                                }
+                                            });
+                                    });
+                                    crate::ui_kit::table_cell(&mut row, false, |ui| {
+                                        egui::ComboBox::from_id_salt(format!("ws5_rs_dep_{ss_idx}_{rs_idx}"))
+                                            .width((ui.available_width() - 8.0).max(75.0))
+                                            .selected_text(format!("{} ({})", lbl.t("Responsables", "Owners"), rs.depositary_ids.len()))
+                                            .show_ui(ui, |ui| {
+                                                for d in &deps {
+                                                    let mut has = rs.depositary_ids.contains(&d.meta.uuid);
+                                                    if ui.checkbox(&mut has, &d.meta.name).changed() {
+                                                        if has {
+                                                            rs.depositary_ids.push(d.meta.uuid.clone());
+                                                        } else {
+                                                            rs.depositary_ids.retain(|x| x != &d.meta.uuid);
+                                                        }
+                                                    }
+                                                }
+                                            });
+                                    });
+                                    crate::ui_kit::table_cell(&mut row, false, |ui| {
+                                        crate::ui_kit::table_text_edit(ui, &mut rs.comment, lbl.t("Commentaire...", "Comment..."));
+                                    });
                                 });
-
-                            egui::ComboBox::from_id_salt(format!("ws5_rs_dep_{ss_idx}_{rs_idx}"))
-                                .selected_text(format!("{} ({})", lbl.t("Responsables", "Owners"), rs.depositary_ids.len()))
-                                .show_ui(ui, |ui| {
-                                    for d in &deps {
-                                        let mut has = rs.depositary_ids.contains(&d.meta.uuid);
-                                        if ui.checkbox(&mut has, &d.meta.name).changed() {
-                                            if has {
-                                                rs.depositary_ids.push(d.meta.uuid.clone());
-                                            } else {
-                                                rs.depositary_ids.retain(|x| x != &d.meta.uuid);
-                                            }
-                                        }
-                                    }
-                                });
-
-                            ui.add(
-                                egui::TextEdit::singleline(&mut rs.comment)
-                                    .desired_width(220.0)
-                                    .hint_text(lbl.t("Commentaire...", "Comment...")),
-                            );
-                            ui.end_row();
+                                row_num += 1;
+                            }
                         }
-                    }
-                });
+                    });
+            });
         });
 
     ui.separator();

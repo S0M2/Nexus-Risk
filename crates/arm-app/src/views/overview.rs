@@ -5,82 +5,85 @@ use eframe::egui;
 
 pub fn show(app: &mut ArmApp, ui: &mut egui::Ui) {
     let lbl = Labels::new(app.project.language, app.project.project_type);
-    ui.heading(lbl.t("Vue d'ensemble & Cadrage du projet", "Project Overview & Scope"));
-    ui.separator();
+    crate::ui_kit::section_bar(ui, lbl.t("Vue d'ensemble & Cadrage du projet", "Project Overview & Scope"), |_ui| {});
 
-    egui::Grid::new("proj_meta_grid")
-        .num_columns(2)
-        .spacing([16.0, 8.0])
-        .show(ui, |ui| {
-            ui.label(lbl.t("Nom du projet :", "Project Name:"));
-            ui.text_edit_singleline(&mut app.project.name);
-            ui.end_row();
+    crate::ui_kit::card(ui, |ui| {
+        egui::Grid::new("proj_meta_grid")
+            .num_columns(2)
+            .spacing([16.0, 8.0])
+            .show(ui, |ui| {
+                ui.label(lbl.t("Nom du projet :", "Project Name:"));
+                ui.add(egui::TextEdit::singleline(&mut app.project.name).desired_width(320.0));
+                ui.end_row();
 
-            ui.label(lbl.t("Abréviation :", "Short Name:"));
-            ui.text_edit_singleline(&mut app.project.short_name);
-            ui.end_row();
+                ui.label(lbl.t("Abréviation :", "Short Name:"));
+                ui.add(egui::TextEdit::singleline(&mut app.project.short_name).desired_width(140.0));
+                ui.end_row();
 
-            ui.label(lbl.t("Date :", "Date:"));
-            ui.text_edit_singleline(&mut app.project.date);
-            ui.end_row();
+                ui.label(lbl.t("Date :", "Date:"));
+                ui.add(egui::TextEdit::singleline(&mut app.project.date).desired_width(140.0));
+                ui.end_row();
 
-            ui.label(lbl.t("Méthode :", "Method:"));
-            egui::ComboBox::from_id_salt("proj_type_cb")
-                .selected_text(format!("{:?}", app.project.project_type))
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut app.project.project_type, ProjectType::EbiosRm, "EBIOS RM");
-                    ui.selectable_value(&mut app.project.project_type, ProjectType::Iso27005, "ISO 27005");
-                });
-            ui.end_row();
+                ui.label(lbl.t("Méthode :", "Method:"));
+                egui::ComboBox::from_id_salt("proj_type_cb")
+                    .selected_text(format!("{:?}", app.project.project_type))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut app.project.project_type, ProjectType::EbiosRm, "EBIOS RM");
+                        ui.selectable_value(&mut app.project.project_type, ProjectType::Iso27005, "ISO 27005");
+                    });
+                ui.end_row();
 
-            ui.label(lbl.t("Calcul de vraisemblance :", "Likelihood Calculation:"));
-            egui::ComboBox::from_id_salt("lik_calc_cb")
-                .selected_text(format!("{:?}", app.project.likelihood_calculation_method))
-                .show_ui(ui, |ui| {
-                    for m in [
-                        CalculationMethod::Standard,
-                        CalculationMethod::StandardMultiplicative,
-                        CalculationMethod::StandardAdditive,
-                        CalculationMethod::Advanced,
-                        CalculationMethod::Express,
-                    ] {
-                        ui.selectable_value(&mut app.project.likelihood_calculation_method, m, format!("{m:?}"));
-                    }
-                });
-            ui.end_row();
+                ui.label(lbl.t("Calcul de vraisemblance :", "Likelihood Calculation:"));
+                egui::ComboBox::from_id_salt("lik_calc_cb")
+                    .selected_text(format!("{:?}", app.project.likelihood_calculation_method))
+                    .show_ui(ui, |ui| {
+                        for m in [
+                            CalculationMethod::Standard,
+                            CalculationMethod::StandardMultiplicative,
+                            CalculationMethod::StandardAdditive,
+                            CalculationMethod::Advanced,
+                            CalculationMethod::Express,
+                        ] {
+                            ui.selectable_value(&mut app.project.likelihood_calculation_method, m, format!("{m:?}"));
+                        }
+                    });
+                ui.end_row();
 
-            ui.label(lbl.t("Cycles stratégiques :", "Strategic Cycles:"));
-            ui.text_edit_singleline(&mut app.project.strategic_cycles_duration);
-            ui.end_row();
+                ui.label(lbl.t("Cycles stratégiques :", "Strategic Cycles:"));
+                ui.add(egui::TextEdit::singleline(&mut app.project.strategic_cycles_duration).desired_width(140.0));
+                ui.end_row();
 
-            ui.label(lbl.t("Cycles opérationnels :", "Operational Cycles:"));
-            ui.text_edit_singleline(&mut app.project.operational_cycles_duration);
-            ui.end_row();
-        });
+                ui.label(lbl.t("Cycles opérationnels :", "Operational Cycles:"));
+                ui.add(egui::TextEdit::singleline(&mut app.project.operational_cycles_duration).desired_width(140.0));
+                ui.end_row();
+            });
 
-    ui.add_space(8.0);
-    ui.label(lbl.t("Objet de l'étude :", "Studied Object:"));
-    ui.add(egui::TextEdit::multiline(&mut app.project.studied_object).desired_rows(3).desired_width(f32::INFINITY));
+        ui.add_space(8.0);
+        ui.label(lbl.t("Objet de l'étude :", "Studied Object:"));
+        ui.add(egui::TextEdit::multiline(&mut app.project.studied_object).desired_rows(3).desired_width(f32::INFINITY));
 
-    ui.add_space(6.0);
-    ui.label(lbl.t("Description / Contraintes :", "Description / Constraints:"));
-    ui.add(egui::TextEdit::multiline(&mut app.project.constraints).desired_rows(3).desired_width(f32::INFINITY));
+        ui.add_space(6.0);
+        ui.label(lbl.t("Description / Contraintes :", "Description / Constraints:"));
+        ui.add(egui::TextEdit::multiline(&mut app.project.constraints).desired_rows(3).desired_width(f32::INFINITY));
+    });
 
     ui.add_space(10.0);
-    ui.heading(lbl.t("Objectifs de l'étude", "Study Objectives"));
-    for obj in StudyObjective::all() {
-        let mut checked = app.project.study_objectives.contains(obj);
-        if ui.checkbox(&mut checked, obj.label(app.project.language)).changed() {
-            if checked {
-                app.project.study_objectives.push(*obj);
-            } else {
-                app.project.study_objectives.retain(|x| x != obj);
+    crate::ui_kit::section_bar(ui, lbl.t("Objectifs de l'étude", "Study Objectives"), |_ui| {});
+    crate::ui_kit::card(ui, |ui| {
+        for obj in StudyObjective::all() {
+            let mut checked = app.project.study_objectives.contains(obj);
+            if ui.checkbox(&mut checked, obj.label(app.project.language)).changed() {
+                if checked {
+                    app.project.study_objectives.push(*obj);
+                } else {
+                    app.project.study_objectives.retain(|x| x != obj);
+                }
             }
         }
-    }
+    });
 
-    ui.add_space(12.0);
-    ui.heading(lbl.t("Tableau de bord", "Dashboard"));
+    ui.add_space(10.0);
+    crate::ui_kit::section_bar(ui, lbl.t("Tableau de bord", "Dashboard"), |_ui| {});
     ui.horizontal_wrapped(|ui| {
         let cards = [
             (lbl.business_assets(), app.project.business_assets.len()),

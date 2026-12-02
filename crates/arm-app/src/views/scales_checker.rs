@@ -329,7 +329,7 @@ pub fn show_checker(app: &mut ArmApp, ui: &mut egui::Ui) {
     let lbl = Labels::new(app.project.language, app.project.project_type);
     ui.horizontal(|ui| {
         ui.heading(lbl.t("Vérification de cohérence du projet", "Project Consistency Checker"));
-        if ui.button(lbl.t("🔄 Relancer l'analyse", "🔄 Re-run Checks")).clicked() {
+        if ui.button(lbl.t("Relancer l'analyse", "Re-run Checks")).clicked() {
             app.refresh_checks();
         }
     });
@@ -337,7 +337,10 @@ pub fn show_checker(app: &mut ArmApp, ui: &mut egui::Ui) {
 
     if app.checker_problems.is_empty() {
         crate::ui_kit::card(ui, |ui| {
-            ui.label(egui::RichText::new(lbl.t("✅ Aucune anomalie détectée.", "✅ No issues detected.")).color(egui::Color32::from_rgb(46, 125, 50)).strong());
+            ui.horizontal(|ui| {
+                crate::ui_kit::draw_icon(ui, crate::ui_kit::ArmIcon::Check, egui::Color32::from_rgb(46, 125, 50));
+                ui.label(egui::RichText::new(lbl.t("Aucune anomalie détectée.", "No issues detected.")).color(egui::Color32::from_rgb(46, 125, 50)).strong());
+            });
         });
         return;
     }
