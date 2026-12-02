@@ -1097,6 +1097,7 @@ pub fn load_project_xmi(path: &Path) -> Result<Project, XmiError> {
     let mut current_scale_name = String::new();
     let mut current_scale_uuid = String::new();
     let mut current_scale_items: Vec<ScaleItem> = Vec::new();
+    let mut current_kb_name: Option<String> = None;
 
     let mut current_ss: Option<StrategicScenario> = None;
     let mut current_rs: Option<RiskScenario> = None;
@@ -1114,6 +1115,7 @@ pub fn load_project_xmi(path: &Path) -> Result<Project, XmiError> {
                     &mut current_scale_name,
                     &mut current_scale_uuid,
                     &mut current_scale_items,
+                    &mut current_kb_name,
                     &mut current_ss,
                     &mut current_rs,
                     &mut current_os,
@@ -1129,6 +1131,7 @@ pub fn load_project_xmi(path: &Path) -> Result<Project, XmiError> {
                     &mut current_scale_name,
                     &mut current_scale_uuid,
                     &mut current_scale_items,
+                    &mut current_kb_name,
                     &mut current_ss,
                     &mut current_rs,
                     &mut current_os,
@@ -1167,6 +1170,7 @@ pub fn load_project_xmi(path: &Path) -> Result<Project, XmiError> {
                         proj.rtp_items.push(rtp);
                     }
                 } else if tag == "knowledgeBasesList" {
+                    current_kb_name = None;
                     if let Some(kind) = current_scale_kind.take() {
                         if !current_scale_items.is_empty() {
                             parsed_scales.insert(
@@ -1206,6 +1210,7 @@ fn handle_xmi_start_or_empty(
     current_scale_name: &mut String,
     current_scale_uuid: &mut String,
     current_scale_items: &mut Vec<ScaleItem>,
+    current_kb_name: &mut Option<String>,
     current_ss: &mut Option<StrategicScenario>,
     current_rs: &mut Option<RiskScenario>,
     current_os: &mut Option<OperationalScenario>,
@@ -1250,6 +1255,11 @@ fn handle_xmi_start_or_empty(
         });
     } else if tag == "knowledgeBasesList" {
         let kb_type = attrs.get("xsi:type").cloned().unwrap_or_default().replace("arm:", "");
+        *current_kb_name = if !is_empty && kb_type == "SecurityMeasuresBase" {
+            attrs.get("name").cloned().filter(|s| !s.trim().is_empty())
+        } else {
+            None
+        };
         *current_scale_kind = match kb_type.as_str() {
             "ConfidentialityLevelScale" => Some(ScaleKind::ConfidentialityLevel),
             "SecurityNeedScale" => Some(ScaleKind::SecurityNeed),
@@ -1480,18 +1490,26 @@ fn handle_xmi_start_or_empty(
                 proposed_severity_id: attrs.get("proposedSeverityLevel").cloned(),
                 retained_severity_id: attrs.get("retainedSeverityLevel").cloned(),
             }),
-            "SecurityMeasure" => proj.security_measures.push(SecurityMeasure {
-                meta,
-                theme: attrs.get("theme").cloned().unwrap_or_default(),
-                security_measure_type_id: attrs.get("securityMeasureType").cloned(),
-                status_id: attrs.get("status").cloned(),
-                justification: clean_html(attrs.get("justification").map(|s| s.as_str()).unwrap_or("")),
-                level: attrs.get("level").cloned().unwrap_or_default(),
-                associated_measure_ids: split_refs(attrs.get("associatedMeasuresList")),
-                severity_reduction: attrs.get("severityReduction").and_then(|v| v.parse().ok()).unwrap_or(0),
-                likelihood_reduction: attrs.get("likelihoodReduction").and_then(|v| v.parse().ok()).unwrap_or(0),
-                rtp_item_id: attrs.get("rtpItem").cloned(),
-            }),
+            "SecurityMeasure" => {
+                let explicit_theme = attrs.get("theme").cloned().unwrap_or_default();
+                let theme = if explicit_theme.trim().is_empty() {
+                    current_kb_name.clone().unwrap_or_default()
+                } else {
+                    explicit_theme
+                };
+                proj.security_measures.push(SecurityMeasure {
+                    meta,
+                    theme,
+                    security_measure_type_id: attrs.get("securityMeasureType").cloned(),
+                    status_id: attrs.get("status").cloned(),
+                    justification: clean_html(attrs.get("justification").map(|s| s.as_str()).unwrap_or("")),
+                    level: attrs.get("level").cloned().unwrap_or_default(),
+                    associated_measure_ids: split_refs(attrs.get("associatedMeasuresList")),
+                    severity_reduction: attrs.get("severityReduction").and_then(|v| v.parse().ok()).unwrap_or(0),
+                    likelihood_reduction: attrs.get("likelihoodReduction").and_then(|v| v.parse().ok()).unwrap_or(0),
+                    rtp_item_id: attrs.get("rtpItem").cloned(),
+                });
+            }
             "RiskOrigin" => proj.risk_origins.push(RiskOrigin {
                 meta,
                 risk_origin_type_id: attrs.get("riskOriginType").cloned(),
