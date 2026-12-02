@@ -62,16 +62,67 @@ pub fn clean_html(input: &str) -> String {
         .replace("&eacute;", "é")
         .replace("&egrave;", "è")
         .replace("&ecirc;", "ê")
+        .replace("&euml;", "ë")
         .replace("&agrave;", "à")
         .replace("&acirc;", "â")
+        .replace("&auml;", "ä")
+        .replace("&icirc;", "î")
+        .replace("&iuml;", "ï")
         .replace("&ocirc;", "ô")
+        .replace("&ouml;", "ö")
         .replace("&ucirc;", "û")
         .replace("&ugrave;", "ù")
+        .replace("&uuml;", "ü")
         .replace("&ccedil;", "ç")
+        .replace("&oelig;", "œ")
+        .replace("&Eacute;", "É")
+        .replace("&Egrave;", "È")
+        .replace("&Ecirc;", "Ê")
+        .replace("&Euml;", "Ë")
+        .replace("&Agrave;", "À")
+        .replace("&Acirc;", "Â")
+        .replace("&Icirc;", "Î")
+        .replace("&Iuml;", "Ï")
+        .replace("&Ocirc;", "Ô")
+        .replace("&Ucirc;", "Û")
+        .replace("&Ugrave;", "Ù")
+        .replace("&Ccedil;", "Ç")
+        .replace("&OElig;", "Œ")
         .replace("&rsquo;", "’")
         .replace("&lsquo;", "‘")
+        .replace("&ldquo;", "“")
+        .replace("&rdquo;", "”")
         .replace("&laquo;", "«")
-        .replace("&raquo;", "»");
+        .replace("&raquo;", "»")
+        .replace("&ndash;", "–")
+        .replace("&mdash;", "—")
+        .replace("&hellip;", "…")
+        .replace("&euro;", "€")
+        .replace("&deg;", "°")
+        .replace("<br>", " ")
+        .replace("<br/>", " ")
+        .replace("<br />", " ")
+        .replace("</p>", " ")
+        .replace("</li>", " ");
+
+    // Decode numeric entities like &#160; or &#x2019;
+    while let Some(start) = s.find("&#") {
+        if let Some(rel_end) = s[start + 2..].find(';') {
+            if rel_end <= 8 {
+                let code_str = &s[start + 2..start + 2 + rel_end];
+                let parsed = if let Some(hex) = code_str.strip_prefix('x').or_else(|| code_str.strip_prefix('X')) {
+                    u32::from_str_radix(hex, 16).ok()
+                } else {
+                    code_str.parse::<u32>().ok()
+                };
+                if let Some(ch) = parsed.and_then(char::from_u32) {
+                    s.replace_range(start..start + 3 + rel_end, &ch.to_string());
+                    continue;
+                }
+            }
+        }
+        break;
+    }
 
     // Strip HTML tags
     let mut out = String::with_capacity(s.len());
