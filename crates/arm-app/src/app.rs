@@ -912,6 +912,7 @@ impl eframe::App for ArmApp {
                 let inner_w = (self.sidebar_width - 22.0).max(180.0);
                 egui::ScrollArea::both()
                     .auto_shrink([false, false])
+                    .horizontal_scroll_offset(0.0)
                     .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                     .show(ui, |ui| {
                     ui.set_width(inner_w);
