@@ -622,6 +622,12 @@ impl ArmApp {
                         ui.close_menu();
                     }
                 }
+                if let Some(auto_p) = prefs_dir().map(|d| d.join("autosave.arm.json")).filter(|p| p.exists()) {
+                    if ui.button(lbl.t("Récupérer auto-sauvegarde...", "Recover Autosave...")).clicked() {
+                        self.open_path(auto_p);
+                        ui.close_menu();
+                    }
+                }
                 if ui.button(lbl.t("Enregistrer JSON...", "Save JSON...")).clicked() {
                     self.save_project_dialog();
                     ui.close_menu();

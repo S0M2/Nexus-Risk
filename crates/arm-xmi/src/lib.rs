@@ -1806,4 +1806,24 @@ mod tests {
         assert_eq!(loaded.rtp_items[0].checks.len(), 1);
         assert!(!loaded.scales.is_empty());
     }
+
+    #[test]
+    fn test_clean_html_and_security_measure_theme() {
+        let cleaned = clean_html("<p>ma&amp;icirc;tris&amp;eacute; &amp;Eacute;changes &#39;ok&#39;</p>");
+        assert_eq!(cleaned, "maîtrisé Échanges 'ok'");
+
+        let xmi = r##"<?xml version="1.0" encoding="UTF-8"?>
+<arm:Project xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:arm="http://www.all4tec.net/arm/3.4.0" UUID="p1" name="ThemeTest">
+  <knowledgeBasesList xsi:type="arm:SecurityMeasuresBase" UUID="kb1" name="Guide d'hygiène informatique ANSSI">
+    <contentList xsi:type="arm:SecurityMeasure" UUID="sm1" name="MS01" justification="&lt;p&gt;ma&amp;icirc;tris&amp;eacute;&lt;/p&gt;" retained="true"/>
+  </knowledgeBasesList>
+</arm:Project>"##;
+        let tmp = std::env::temp_dir().join("arm_theme_test.arm");
+        fs::write(&tmp, xmi).unwrap();
+        let proj = load_project_xmi(&tmp).unwrap();
+        assert_eq!(proj.security_measures.len(), 1);
+        assert_eq!(proj.security_measures[0].theme, "Guide d'hygiène informatique ANSSI");
+        assert_eq!(proj.security_measures[0].justification, "maîtrisé");
+        let _ = fs::remove_file(&tmp);
+    }
 }

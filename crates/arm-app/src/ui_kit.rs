@@ -348,6 +348,7 @@ pub fn section_bar(ui: &mut egui::Ui, title: &str, add_actions: impl FnOnce(&mut
 }
 
 /// Colored pill badge for status, severity, risk level, or progress.
+#[allow(dead_code)]
 pub fn badge(ui: &mut egui::Ui, text: &str, rgb: [u8; 3]) {
     let bg = egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
     let luma = 0.299 * (rgb[0] as f32) + 0.587 * (rgb[1] as f32) + 0.114 * (rgb[2] as f32);
