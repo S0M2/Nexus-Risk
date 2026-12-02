@@ -359,12 +359,12 @@ impl ArmApp {
         self.checker_problems = arm_checker::run_all_checks(&self.project);
     }
 
-    fn draw_diamond_nav(&mut self, ui: &mut egui::Ui) {
-        let avail_w = ui.available_width().max(210.0);
+    fn draw_diamond_nav(&mut self, ui: &mut egui::Ui, max_w: f32) {
+        let avail_w = max_w.max(180.0);
         let (response, painter) = ui.allocate_painter(egui::vec2(avail_w, 96.0), egui::Sense::click());
         let rect = response.rect;
         let cy = rect.center().y;
-        let r = (avail_w * 0.095).clamp(20.0, 26.0);
+        let r = (avail_w * 0.095).clamp(18.0, 26.0);
 
         let c1 = egui::pos2(rect.min.x + avail_w * 0.14, cy);
         let c2 = egui::pos2(rect.min.x + avail_w * 0.36, cy);
@@ -906,12 +906,17 @@ impl eframe::App for ArmApp {
             egui::SidePanel::left("nav_panel")
                 .resizable(true)
                 .default_width(290.0)
-                .min_width(230.0)
+                .min_width(220.0)
                 .max_width(440.0)
                 .show(ctx, |ui| {
                 let panel_w = ui.available_width();
-                egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                    ui.set_max_width(panel_w);
+                let inner_w = (panel_w - 14.0).max(180.0);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                    .show(ui, |ui| {
+                    ui.set_width(inner_w);
+                    ui.set_max_width(inner_w);
                 ui.horizontal(|ui| {
                     if crate::ui_kit::tab_pill(ui, self.active_tab == NavTab::Overview, lbl.t("Projets", "Projects")).clicked() {
                         self.active_tab = NavTab::Overview;
@@ -929,7 +934,7 @@ impl eframe::App for ArmApp {
                 });
                 ui.separator();
 
-                self.draw_diamond_nav(ui);
+                self.draw_diamond_nav(ui, inner_w);
                 ui.vertical_centered(|ui| {
                     if ui.button(lbl.t("Gérer les versions", "Manage Versions")).clicked() {
                         self.active_tab = NavTab::VersionsHelp;
@@ -945,7 +950,7 @@ impl eframe::App for ArmApp {
                     NavTab::Workshop5 => (lbl.t("5 - Traitement du risque", "5 - Risk Treatment"), crate::ui_kit::WS_COLORS[4]),
                     _ => (lbl.t("Navigation ARM", "ARM Navigation"), crate::ui_kit::NAVY),
                 };
-                let rect = ui.allocate_space(egui::vec2(ui.available_width(), 24.0)).1;
+                let rect = ui.allocate_space(egui::vec2(inner_w, 24.0)).1;
                 ui.painter().rect_filled(rect, 3.0, ws_col);
                 ui.painter().text(
                     egui::pos2(rect.min.x + 8.0, rect.center().y),
@@ -973,7 +978,7 @@ impl eframe::App for ArmApp {
                         egui::Color32::from_rgb(30, 41, 59)
                     };
                     ui.add_sized(
-                        egui::vec2(ui.available_width(), 24.0),
+                        egui::vec2(inner_w, 24.0),
                         egui::Button::new(egui::RichText::new(title).color(fg).strong().size(12.0))
                             .fill(bg)
                             .truncate(),
@@ -988,7 +993,8 @@ impl eframe::App for ArmApp {
                         .corner_radius(3.0)
                         .inner_margin(egui::Margin::same(5))
                         .show(ui, |ui| {
-                            ui.set_width((ui.available_width() - 2.0).max(180.0));
+                            ui.set_width((inner_w - 12.0).max(160.0));
+                            ui.set_max_width((inner_w - 12.0).max(160.0));
                             add_fn(ui);
                         });
                 };
@@ -1021,7 +1027,7 @@ impl eframe::App for ArmApp {
                         self.ws1_accordion = 1;
                     }
                     if self.ws1_accordion == 1 {
-                        ui.label(egui::RichText::new(lbl.t("Préparer les besoins de sécurité", "Prepare security needs")).strong().size(11.5));
+                        ui.add(egui::Label::new(egui::RichText::new(lbl.t("Préparer les besoins de sécurité", "Prepare security needs")).strong().size(11.5)).truncate());
                         listbox(ui, &mut |ui| {
                             let t_crit = lbl.t("Critères de sécurité", "Security Criteria");
                             if crate::ui_kit::sidebar_item_icon(ui, self.ws1_subtab == 7, crate::ui_kit::ArmIcon::Book, ws_col, t_crit, ws_col) {
@@ -1033,7 +1039,7 @@ impl eframe::App for ArmApp {
                                 self.open_or_focus_tab(t_scale, NavTab::ScalesMatrices, 0);
                             }
                         });
-                        ui.label(egui::RichText::new(lbl.t("Préparer valeurs métier et biens supports", "Prepare business & supporting assets")).strong().size(11.5));
+                        ui.add(egui::Label::new(egui::RichText::new(lbl.t("Préparer valeurs métier et biens supports", "Prepare business & supporting assets")).strong().size(11.5)).truncate());
                         listbox(ui, &mut |ui| {
                             for (sub, icon, txt) in [
                                 (8, crate::ui_kit::ArmIcon::Folder, lbl.t("Natures de valeur métier", "Business Asset Natures")),
