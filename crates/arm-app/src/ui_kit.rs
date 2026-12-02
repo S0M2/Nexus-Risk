@@ -281,7 +281,8 @@ pub fn sidebar_item_icon(
         } else {
             egui::Color32::from_rgb(45, 55, 72)
         };
-        ui.painter().text(
+        let text_clip = rect.shrink2(egui::vec2(4.0, 0.0));
+        ui.painter().with_clip_rect(text_clip).text(
             egui::pos2(rect.min.x + 28.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
@@ -317,7 +318,8 @@ pub fn sidebar_item(ui: &mut egui::Ui, selected: bool, label: &str, accent: egui
         } else {
             egui::Color32::from_rgb(45, 55, 72)
         };
-        ui.painter().text(
+        let text_clip = rect.shrink2(egui::vec2(4.0, 0.0));
+        ui.painter().with_clip_rect(text_clip).text(
             egui::pos2(rect.min.x + 10.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,

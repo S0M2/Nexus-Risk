@@ -933,11 +933,12 @@ impl eframe::App for ArmApp {
                 ui.separator();
 
                 self.draw_diamond_nav(ui, inner_w);
-                ui.vertical_centered(|ui| {
-                    if ui.button(lbl.t("Gérer les versions", "Manage Versions")).clicked() {
-                        self.active_tab = NavTab::VersionsHelp;
-                    }
-                });
+                if ui.add_sized(
+                    egui::vec2(inner_w, 24.0),
+                    egui::Button::new(lbl.t("Gérer les versions", "Manage Versions")).truncate(),
+                ).clicked() {
+                    self.active_tab = NavTab::VersionsHelp;
+                }
                 ui.separator();
 
                 let (ws_title, ws_col) = match self.active_tab {
@@ -985,14 +986,15 @@ impl eframe::App for ArmApp {
                 let listbox = |ui: &mut egui::Ui, add_fn: &mut dyn FnMut(&mut egui::Ui)| {
                     let lb_bg = if dark { egui::Color32::from_rgb(26, 33, 44) } else { egui::Color32::from_rgb(207, 217, 230) };
                     let lb_border = if dark { egui::Color32::from_rgb(56, 68, 86) } else { egui::Color32::from_rgb(176, 190, 208) };
+                    let lb_inner_w = (inner_w - 14.0).max(140.0);
                     egui::Frame::new()
                         .fill(lb_bg)
                         .stroke(egui::Stroke::new(1.0_f32, lb_border))
                         .corner_radius(3.0)
                         .inner_margin(egui::Margin::same(5))
                         .show(ui, |ui| {
-                            ui.set_width((inner_w - 12.0).max(160.0));
-                            ui.set_max_width((inner_w - 12.0).max(160.0));
+                            ui.set_width(lb_inner_w);
+                            ui.set_max_width(lb_inner_w);
                             add_fn(ui);
                         });
                 };
@@ -1025,7 +1027,9 @@ impl eframe::App for ArmApp {
                         self.ws1_accordion = 1;
                     }
                     if self.ws1_accordion == 1 {
-                        ui.add(egui::Label::new(egui::RichText::new(lbl.t("Préparer les besoins de sécurité", "Prepare security needs")).strong().size(11.5)).truncate());
+                        ui.allocate_ui(egui::vec2(inner_w, 18.0), |ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(lbl.t("Préparer les besoins de sécurité", "Prepare security needs")).strong().size(11.5)).truncate());
+                        });
                         listbox(ui, &mut |ui| {
                             let t_crit = lbl.t("Critères de sécurité", "Security Criteria");
                             if crate::ui_kit::sidebar_item_icon(ui, self.ws1_subtab == 7, crate::ui_kit::ArmIcon::Book, ws_col, t_crit, ws_col) {
@@ -1037,7 +1041,9 @@ impl eframe::App for ArmApp {
                                 self.open_or_focus_tab(t_scale, NavTab::ScalesMatrices, 0);
                             }
                         });
-                        ui.add(egui::Label::new(egui::RichText::new(lbl.t("Préparer valeurs métier et biens supports", "Prepare business & supporting assets")).strong().size(11.5)).truncate());
+                        ui.allocate_ui(egui::vec2(inner_w, 18.0), |ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(lbl.t("Préparer valeurs métier et biens supports", "Prepare business & supporting assets")).strong().size(11.5)).truncate());
+                        });
                         listbox(ui, &mut |ui| {
                             for (sub, icon, txt) in [
                                 (8, crate::ui_kit::ArmIcon::Folder, lbl.t("Natures de valeur métier", "Business Asset Natures")),
