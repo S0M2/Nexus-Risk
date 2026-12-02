@@ -1,0 +1,9 @@
+[package]
+name = "arm-checker"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+arm-model = { path = "../arm-model" }
+arm-calc = { path = "../arm-calc" }
+serde.workspace = true

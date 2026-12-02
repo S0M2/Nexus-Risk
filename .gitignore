@@ -1,0 +1,23 @@
+# Rust / Cargo
+target/
+**/*.rs.bk
+
+# macOS / OS files
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+
+# Proprietary binaries / original installer assets (do not track)
+AgileRiskManager_Student_2026/
+*.exe
+*.dll
+*.msi
+*.dmg
+*.app
+
+# IDE / Editors
+.idea/
+.vscode/
+*.swp
+*.swo

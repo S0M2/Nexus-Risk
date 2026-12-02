@@ -1,0 +1,11 @@
+[package]
+name = "arm-xmi"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+arm-model = { path = "../arm-model" }
+quick-xml.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

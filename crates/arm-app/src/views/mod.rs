@@ -1,0 +1,10 @@
+pub mod libraries;
+pub mod overview;
+pub mod project_wizard;
+pub mod scales_checker;
+pub mod versions_help;
+pub mod workshop1;
+pub mod workshop2;
+pub mod workshop3;
+pub mod workshop4;
+pub mod workshop5;

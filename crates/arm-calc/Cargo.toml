@@ -1,0 +1,7 @@
+[package]
+name = "arm-calc"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+arm-model = { path = "../arm-model" }

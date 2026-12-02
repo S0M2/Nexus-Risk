@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/arm-model",
+    "crates/arm-xmi",
+    "crates/arm-calc",
+    "crates/arm-checker",
+    "crates/arm-parsers",
+    "crates/arm-report",
+    "crates/arm-app",
+]
+
+[workspace.package]
+version = "3.4.0"
+edition = "2021"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+quick-xml = "0.37"
+uuid = { version = "1", features = ["v4"] }
+thiserror = "2"
+zip = "2"
+eframe = "0.31"
+egui = "0.31"
+egui_extras = "0.31"
+rfd = "0.15"
+clap = { version = "4", features = ["derive"] }

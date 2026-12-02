@@ -1,0 +1,11 @@
+[package]
+name = "arm-report"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+arm-model = { path = "../arm-model" }
+arm-calc = { path = "../arm-calc" }
+arm-checker = { path = "../arm-checker" }
+zip.workspace = true
+thiserror.workspace = true
