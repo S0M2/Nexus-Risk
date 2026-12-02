@@ -429,6 +429,15 @@ pub fn show_reports(app: &mut ArmApp, ui: &mut egui::Ui) {
                 }
             }
         }
+        if ui.button("Exporter Excel (.xls)...").clicked() {
+            if let Some(path) = rfd::FileDialog::new().set_file_name("registre_nexus_risk.xls").save_file() {
+                if let Err(e) = arm_report::export_excel_xml(&app.project, &path) {
+                    app.status_msg = format!("Erreur: {e}");
+                } else {
+                    app.status_msg = "Classeur Excel multi-onglets exporté".into();
+                }
+            }
+        }
         if ui.button("Exporter Markdown (.md)...").clicked() {
             if let Some(path) = rfd::FileDialog::new().set_file_name("rapport_arm.md").save_file() {
                 if let Err(e) = arm_report::export_markdown(&app.project, &path) {

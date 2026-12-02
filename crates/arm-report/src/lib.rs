@@ -663,4 +663,113 @@ mod tests {
         assert!(archive.by_name("word/_rels/document.xml.rels").is_ok());
         let _ = fs::remove_file(&tmp);
     }
+
+    #[test]
+    fn test_export_excel_xml_multi_sheet() {
+        let mut proj = defaults::new_project("Excel Test", ProjectProfile::EbiosRmFr);
+        proj.business_assets.push(BusinessAsset {
+            meta: NamedItem::new("Donnees Clients"),
+            ..Default::default()
+        });
+        let tmp = std::env::temp_dir().join("arm_report_test.xls");
+        export_excel_xml(&proj, &tmp).expect("export_excel_xml should succeed");
+        let xml = fs::read_to_string(&tmp).expect("read xls");
+        assert!(xml.contains("Valeurs_Metier"));
+        assert!(xml.contains("Biens_Supports"));
+        assert!(xml.contains("Scenarios_Risques"));
+        assert!(xml.contains("Donnees Clients"));
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
+/// Export a multi-sheet Excel-compatible SpreadsheetML workbook (.xls).
+pub fn export_excel_xml(project: &Project, path: &Path) -> Result<(), ReportError> {
+    let esc_xml = |s: &str| -> String {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let row_xml = |cells: &[&str]| -> String {
+        let mut out = String::from("   <Row>\n");
+        for c in cells {
+            out.push_str(&format!(
+                "    <Cell><Data ss:Type=\"String\">{}</Data></Cell>\n",
+                esc_xml(c)
+            ));
+        }
+        out.push_str("   </Row>\n");
+        out
+    };
+    let mut xml = String::from(
+        "<?xml version=\"1.0\"?>\n\
+         <?mso-application progid=\"Excel.Sheet\"?>\n\
+         <Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\" \
+         xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\">\n",
+    );
+
+    // Sheet 1: Valeurs Metier
+    xml.push_str(" <Worksheet ss:Name=\"Valeurs_Metier\">\n  <Table>\n");
+    xml.push_str(&row_xml(&["Nom", "Abrév.", "Retenu", "Description"]));
+    for ba in &project.business_assets {
+        xml.push_str(&row_xml(&[
+            &ba.meta.name,
+            &ba.meta.short_name,
+            if ba.meta.retained { "Oui" } else { "Non" },
+            &ba.meta.description,
+        ]));
+    }
+    xml.push_str("  </Table>\n </Worksheet>\n");
+
+    // Sheet 2: Biens Supports
+    xml.push_str(" <Worksheet ss:Name=\"Biens_Supports\">\n  <Table>\n");
+    xml.push_str(&row_xml(&["Nom", "Abrév.", "Retenu", "Description"]));
+    for sa in &project.supporting_assets {
+        xml.push_str(&row_xml(&[
+            &sa.meta.name,
+            &sa.meta.short_name,
+            if sa.meta.retained { "Oui" } else { "Non" },
+            &sa.meta.description,
+        ]));
+    }
+    xml.push_str("  </Table>\n </Worksheet>\n");
+
+    // Sheet 3: Evenements Redoutes
+    xml.push_str(" <Worksheet ss:Name=\"Evenements_Redoutes\">\n  <Table>\n");
+    xml.push_str(&row_xml(&["Nom", "Retenu", "Description"]));
+    for fe in &project.feared_events {
+        xml.push_str(&row_xml(&[
+            &fe.meta.name,
+            if fe.meta.retained { "Oui" } else { "Non" },
+            &fe.meta.description,
+        ]));
+    }
+    xml.push_str("  </Table>\n </Worksheet>\n");
+
+    // Sheet 4: Scenarios de Risques
+    xml.push_str(" <Worksheet ss:Name=\"Scenarios_Risques\">\n  <Table>\n");
+    xml.push_str(&row_xml(&["Scénario stratégique", "Scénario de risque", "Commentaire"]));
+    for ss in &project.strategic_scenarios {
+        for rs in &ss.risk_scenarios {
+            xml.push_str(&row_xml(&[&ss.meta.name, &rs.meta.name, &rs.comment]));
+        }
+    }
+    xml.push_str("  </Table>\n </Worksheet>\n");
+
+    // Sheet 5: Plan de Traitement
+    xml.push_str(" <Worksheet ss:Name=\"Plan_Traitement\">\n  <Table>\n");
+    xml.push_str(&row_xml(&["Action", "Retenu", "Difficulté", "Commentaire"]));
+    for rtp in &project.rtp_items {
+        xml.push_str(&row_xml(&[
+            &rtp.meta.name,
+            if rtp.meta.retained { "Oui" } else { "Non" },
+            &rtp.implementation_difficulty,
+            &rtp.comment,
+        ]));
+    }
+    xml.push_str("  </Table>\n </Worksheet>\n");
+
+    xml.push_str("</Workbook>\n");
+    fs::write(path, xml)?;
+    Ok(())
 }

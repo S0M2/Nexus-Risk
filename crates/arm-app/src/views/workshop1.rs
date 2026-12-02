@@ -17,13 +17,29 @@ enum BaGroupBy {
     Owner,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct BaTableState {
     filter_name: String,
     filter_short: String,
     filter_nature: String,
     filter_owner: String,
     group_by: BaGroupBy,
+    sort_col: Option<usize>,
+    sort_dir: crate::ui_kit::SortDir,
+}
+
+impl Default for BaTableState {
+    fn default() -> Self {
+        Self {
+            filter_name: String::new(),
+            filter_short: String::new(),
+            filter_nature: String::new(),
+            filter_owner: String::new(),
+            group_by: BaGroupBy::None,
+            sort_col: None,
+            sort_dir: crate::ui_kit::SortDir::None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -34,7 +50,7 @@ enum SaGroupBy {
     Owner,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct SaTableState {
     filter_name: String,
     filter_short: String,
@@ -42,6 +58,23 @@ struct SaTableState {
     filter_owner: String,
     group_by: SaGroupBy,
     selected_row: usize,
+    sort_col: Option<usize>,
+    sort_dir: crate::ui_kit::SortDir,
+}
+
+impl Default for SaTableState {
+    fn default() -> Self {
+        Self {
+            filter_name: String::new(),
+            filter_short: String::new(),
+            filter_category: String::new(),
+            filter_owner: String::new(),
+            group_by: SaGroupBy::None,
+            selected_row: 0,
+            sort_col: None,
+            sort_dir: crate::ui_kit::SortDir::None,
+        }
+    }
 }
 
 fn load_temp_state<T: Clone + Default + Send + Sync + 'static>(ui: &egui::Ui, id: &str) -> T {
@@ -554,6 +587,31 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                 st.filter_nature.clear();
                 st.filter_owner.clear();
             }
+            if ui.small_button(lbl.t("Copier TSV", "Copy TSV")).clicked() {
+                let mut tsv = String::from("Retenu\tNom\tAbrév\tDescription\n");
+                for b in &app.project.business_assets {
+                    tsv.push_str(&format!("{}\t{}\t{}\t{}\n", b.meta.retained, b.meta.name, b.meta.short_name, b.meta.description));
+                }
+                ui.ctx().copy_text(tsv);
+                app.status_msg = lbl.t("Valeurs métier copiées (TSV)", "Business assets copied (TSV)").into();
+            }
+            if ui.small_button(lbl.t("Dupliquer sélection", "Duplicate Selected")).clicked() {
+                if let Some(orig) = app.project.business_assets.get(app.selected_w1_row).cloned() {
+                    let mut dup = orig;
+                    dup.meta.uuid = new_id();
+                    dup.meta.name = format!("{} (copie)", dup.meta.name);
+                    app.project.business_assets.push(dup);
+                    app.selected_w1_row = app.project.business_assets.len().saturating_sub(1);
+                }
+            }
+            if app.selected_w1_row > 0 && ui.small_button("^").on_hover_text(lbl.t("Monter", "Move Up")).clicked() {
+                app.project.business_assets.swap(app.selected_w1_row, app.selected_w1_row - 1);
+                app.selected_w1_row -= 1;
+            }
+            if app.selected_w1_row + 1 < app.project.business_assets.len() && ui.small_button("v").on_hover_text(lbl.t("Descendre", "Move Down")).clicked() {
+                app.project.business_assets.swap(app.selected_w1_row, app.selected_w1_row + 1);
+                app.selected_w1_row += 1;
+            }
         });
         ui.add_space(6.0);
 
@@ -588,6 +646,23 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
             }
         }
 
+        // Apply sorting if active
+        if let (Some(col), dir) = (st.sort_col, st.sort_dir) {
+            if dir != crate::ui_kit::SortDir::None {
+                filtered_indices.sort_by(|&a, &b| {
+                    let ba_a = &app.project.business_assets[a];
+                    let ba_b = &app.project.business_assets[b];
+                    let ord = match col {
+                        2 => ba_a.meta.name.to_lowercase().cmp(&ba_b.meta.name.to_lowercase()),
+                        3 => ba_a.meta.short_name.to_lowercase().cmp(&ba_b.meta.short_name.to_lowercase()),
+                        4 => nature_name_for(ba_a.nature_id.as_deref()).to_lowercase().cmp(&nature_name_for(ba_b.nature_id.as_deref()).to_lowercase()),
+                        _ => a.cmp(&b),
+                    };
+                    if dir == crate::ui_kit::SortDir::Desc { ord.reverse() } else { ord }
+                });
+            }
+        }
+
         fn ba_table_cols<'a>(table: egui_extras::TableBuilder<'a>) -> egui_extras::TableBuilder<'a> {
             table
                 .column(egui_extras::Column::exact(38.0).resizable(false))
@@ -600,15 +675,25 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                 .column(egui_extras::Column::remainder().at_least(115.0))
         }
 
-        let render_ba_headers = |mut header: egui_extras::TableRow<'_, '_>| {
-            crate::ui_kit::table_header_cell(&mut header, "#");
-            crate::ui_kit::table_header_cell(&mut header, "Ret.");
-            crate::ui_kit::table_header_cell(&mut header, lbl.t("Nom", "Name"));
-            crate::ui_kit::table_header_cell(&mut header, lbl.t("Abrév.", "Short"));
-            crate::ui_kit::table_header_cell(&mut header, "Nature");
-            crate::ui_kit::table_header_cell(&mut header, lbl.t("Propriétaires", "Owners"));
-            crate::ui_kit::table_header_cell(&mut header, lbl.t("Biens supports", "Supporting Assets"));
-            crate::ui_kit::table_header_cell(&mut header, lbl.t("Actions", "Actions"));
+        let d2 = if st.sort_col == Some(2) { st.sort_dir } else { crate::ui_kit::SortDir::None };
+        let d3 = if st.sort_col == Some(3) { st.sort_dir } else { crate::ui_kit::SortDir::None };
+        let d4 = if st.sort_col == Some(4) { st.sort_dir } else { crate::ui_kit::SortDir::None };
+        let mut clicked_sort: Option<usize> = None;
+        let render_ba_headers = |header: &mut egui_extras::TableRow<'_, '_>, clicked_sort: &mut Option<usize>| {
+            crate::ui_kit::table_header_cell(header, "#");
+            crate::ui_kit::table_header_cell(header, "Ret.");
+            if crate::ui_kit::table_sortable_header_cell(header, lbl.t("Nom", "Name"), d2) {
+                *clicked_sort = Some(2);
+            }
+            if crate::ui_kit::table_sortable_header_cell(header, lbl.t("Abrév.", "Short"), d3) {
+                *clicked_sort = Some(3);
+            }
+            if crate::ui_kit::table_sortable_header_cell(header, "Nature", d4) {
+                *clicked_sort = Some(4);
+            }
+            crate::ui_kit::table_header_cell(header, lbl.t("Propriétaires", "Owners"));
+            crate::ui_kit::table_header_cell(header, lbl.t("Biens supports", "Supporting Assets"));
+            crate::ui_kit::table_header_cell(header, lbl.t("Actions", "Actions"));
         };
 
         let render_ba_filter_row = |row: &mut egui_extras::TableRow<'_, '_>, st: &mut BaTableState| {
@@ -632,7 +717,7 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
 
         if filtered_indices.is_empty() {
             ba_table_cols(crate::ui_kit::data_table(ui, "ba_master_empty"))
-                .header(26.0, render_ba_headers)
+                .header(26.0, |mut h| render_ba_headers(&mut h, &mut clicked_sort))
                 .body(|mut body| {
                     body.row(28.0, |mut row| render_ba_filter_row(&mut row, &mut st));
                 });
@@ -647,7 +732,7 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                 heights.push((lines as f32 * 20.0 + 10.0).max(30.0));
             }
             ba_table_cols(crate::ui_kit::data_table(ui, "ba_master_table"))
-                .header(26.0, render_ba_headers)
+                .header(26.0, |mut h| render_ba_headers(&mut h, &mut clicked_sort))
                 .body(|body| {
                     body.heterogeneous_rows(heights.into_iter(), |mut row| {
                         let r_idx = row.index();
@@ -671,7 +756,7 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                 });
         } else {
             ba_table_cols(crate::ui_kit::data_table(ui, "ba_master_grouped_filters"))
-                .header(26.0, render_ba_headers)
+                .header(26.0, |mut h| render_ba_headers(&mut h, &mut clicked_sort))
                 .body(|mut body| {
                     body.row(28.0, |mut row| render_ba_filter_row(&mut row, &mut st));
                 });
@@ -711,7 +796,7 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                             (lines as f32 * 20.0 + 10.0).max(30.0)
                         }).collect();
                         ba_table_cols(crate::ui_kit::data_table(ui, format!("ba_grp_grid_{group_key}")))
-                            .header(26.0, render_ba_headers)
+                            .header(26.0, |mut h| render_ba_headers(&mut h, &mut clicked_sort))
                             .body(|body| {
                                 body.heterogeneous_rows(heights.into_iter(), |mut row| {
                                     let idx = indices[row.index()];
@@ -729,6 +814,14 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                                 });
                             });
                     });
+            }
+        }
+        if let Some(col) = clicked_sort {
+            if st.sort_col == Some(col) {
+                st.sort_dir = st.sort_dir.next();
+            } else {
+                st.sort_col = Some(col);
+                st.sort_dir = crate::ui_kit::SortDir::Asc;
             }
         }
     });

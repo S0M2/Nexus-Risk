@@ -129,15 +129,17 @@ fn format_danger_summary(project: &Project, q: &DangerQuotation) -> String {
 }
 
 fn show_stakeholders(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
-    if ui
-        .button(lbl.t("+ Ajouter une partie prenante", "+ Add Stakeholder"))
-        .clicked()
-    {
-        app.project.stakeholders.push(Stakeholder {
-            meta: NamedItem::new(format!("PP {}", app.project.stakeholders.len() + 1)),
-            ..Default::default()
-        });
-    }
+    crate::ui_kit::section_bar(ui, lbl.stakeholders(), |ui| {
+        if ui
+            .button(lbl.t("+ Ajouter une partie prenante", "+ Add Stakeholder"))
+            .clicked()
+        {
+            app.project.stakeholders.push(Stakeholder {
+                meta: NamedItem::new(format!("PP {}", app.project.stakeholders.len() + 1)),
+                ..Default::default()
+            });
+        }
+    });
 
     let crit = app
         .project
@@ -148,153 +150,193 @@ fn show_stakeholders(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
     let bas = app.project.business_assets.clone();
     let ros = app.project.risk_origins.clone();
     let sms = app.project.security_measures.clone();
+
+    let sel_id = ui.make_persistent_id("ws3_sel_stakeholder");
+    let mut sel_idx: usize = ui.data_mut(|d| d.get_temp(sel_id)).unwrap_or(0);
+    if sel_idx >= app.project.stakeholders.len() {
+        sel_idx = app.project.stakeholders.len().saturating_sub(1);
+    }
+
+    let summaries: Vec<(String, String)> = app
+        .project
+        .stakeholders
+        .iter()
+        .map(|s| {
+            (
+                format_danger_summary(&app.project, &s.initial_danger),
+                format_danger_summary(&app.project, &s.residual_danger),
+            )
+        })
+        .collect();
+
     let mut del = None;
-
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        for idx in 0..app.project.stakeholders.len() {
-            let init_summary =
-                format_danger_summary(&app.project, &app.project.stakeholders[idx].initial_danger);
-            let res_summary =
-                format_danger_summary(&app.project, &app.project.stakeholders[idx].residual_danger);
-
-            let st = &mut app.project.stakeholders[idx];
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut st.meta.retained, lbl.t("Retenue", "Retained"));
-                    ui.checkbox(&mut st.critical, lbl.t("Critique", "Critical"));
-                    ui.text_edit_singleline(&mut st.meta.name);
-
-                    let cur_type = st
-                        .stakeholder_type_id
-                        .as_deref()
-                        .and_then(|id| st_types.iter().find(|t| t.meta.uuid == id))
-                        .map(|t| t.meta.name.as_str())
-                        .unwrap_or("-");
-                    egui::ComboBox::from_id_salt(format!("st_type_{idx}"))
-                        .selected_text(format!("{}: {cur_type}", lbl.t("Type", "Type")))
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut st.stakeholder_type_id, None, "-");
-                            for t in &st_types {
-                                ui.selectable_value(
-                                    &mut st.stakeholder_type_id,
-                                    Some(t.meta.uuid.clone()),
-                                    &t.meta.name,
-                                );
+    crate::ui_kit::card(ui, |ui| {
+        crate::ui_kit::data_table(ui, "ws3_stakeholders_table")
+            .column(egui_extras::Column::exact(38.0).resizable(false))
+            .column(egui_extras::Column::exact(42.0).resizable(false))
+            .column(egui_extras::Column::exact(48.0).resizable(false))
+            .column(egui_extras::Column::initial(220.0).at_least(120.0).resizable(true))
+            .column(egui_extras::Column::initial(150.0).at_least(90.0).resizable(true))
+            .column(egui_extras::Column::initial(150.0).at_least(90.0).resizable(true))
+            .column(egui_extras::Column::initial(150.0).at_least(90.0).resizable(true))
+            .column(egui_extras::Column::remainder().at_least(115.0))
+            .header(26.0, |mut header| {
+                crate::ui_kit::table_header_cell(&mut header, "#");
+                crate::ui_kit::table_header_cell(&mut header, "Ret.");
+                crate::ui_kit::table_header_cell(&mut header, "Crit.");
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Partie prenante", "Stakeholder"));
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Type", "Type"));
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Danger initial", "Initial Danger"));
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Danger résiduel", "Residual Danger"));
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Actions", "Actions"));
+            })
+            .body(|mut body| {
+                for (idx, st) in app.project.stakeholders.iter_mut().enumerate() {
+                    let selected = sel_idx == idx;
+                    let (init_s, res_s) = &summaries[idx];
+                    body.row(30.0, |mut row| {
+                        row.set_selected(selected);
+                        crate::ui_kit::table_index_cell(&mut row, idx + 1, selected);
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            ui.checkbox(&mut st.meta.retained, "");
+                        });
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            ui.checkbox(&mut st.critical, "");
+                        });
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            let r = crate::ui_kit::table_text_edit(ui, &mut st.meta.name, "");
+                            if r.gained_focus() || r.clicked() {
+                                sel_idx = idx;
                             }
                         });
-
-                    if ui.button(lbl.t("Suppr.", "Del.")).clicked() {
-                        del = Some(idx);
-                    }
-                });
-
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{}: {init_summary}",
-                        lbl.t("Danger initial", "Initial Danger")
-                    ))
-                    .strong(),
-                );
-                danger_quotation_editor(
-                    ui,
-                    lbl,
-                    &mut st.initial_danger,
-                    &crit,
-                    &format!("st_init_{idx}"),
-                );
-
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{}: {res_summary}",
-                        lbl.t("Danger résiduel", "Residual Danger")
-                    ))
-                    .strong(),
-                );
-                danger_quotation_editor(
-                    ui,
-                    lbl,
-                    &mut st.residual_danger,
-                    &crit,
-                    &format!("st_res_{idx}"),
-                );
-
-                ui.horizontal_wrapped(|ui| {
-                    egui::ComboBox::from_id_salt(format!("st_ba_{idx}"))
-                        .selected_text(format!(
-                            "{} ({})",
-                            lbl.business_assets(),
-                            st.business_asset_ids.len()
-                        ))
-                        .show_ui(ui, |ui| {
-                            for b in &bas {
-                                let mut has = st.business_asset_ids.contains(&b.meta.uuid);
-                                if ui.checkbox(&mut has, &b.meta.name).changed() {
-                                    if has {
-                                        st.business_asset_ids.push(b.meta.uuid.clone());
-                                    } else {
-                                        st.business_asset_ids.retain(|x| x != &b.meta.uuid);
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            let cur_type = st
+                                .stakeholder_type_id
+                                .as_deref()
+                                .and_then(|id| st_types.iter().find(|t| t.meta.uuid == id))
+                                .map(|t| t.meta.name.as_str())
+                                .unwrap_or("-");
+                            egui::ComboBox::from_id_salt(format!("st_type_{idx}"))
+                                .width((ui.available_width() - 8.0).max(70.0))
+                                .selected_text(cur_type)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut st.stakeholder_type_id, None, "-");
+                                    for t in &st_types {
+                                        ui.selectable_value(
+                                            &mut st.stakeholder_type_id,
+                                            Some(t.meta.uuid.clone()),
+                                            &t.meta.name,
+                                        );
                                     }
-                                }
+                                });
+                        });
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            ui.label(init_s);
+                        });
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            ui.label(res_s);
+                        });
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            if ui.small_button(lbl.t("Détails", "Edit")).clicked() {
+                                sel_idx = idx;
+                            }
+                            if ui.small_button(lbl.t("Suppr.", "Del.")).clicked() {
+                                del = Some(idx);
                             }
                         });
-
-                    egui::ComboBox::from_id_salt(format!("st_ro_{idx}"))
-                        .selected_text(format!(
-                            "{} ({})",
-                            lbl.t("Sources de risque", "Risk Origins"),
-                            st.risk_origin_ids.len()
-                        ))
-                        .show_ui(ui, |ui| {
-                            for r in &ros {
-                                let mut has = st.risk_origin_ids.contains(&r.meta.uuid);
-                                if ui.checkbox(&mut has, &r.meta.name).changed() {
-                                    if has {
-                                        st.risk_origin_ids.push(r.meta.uuid.clone());
-                                    } else {
-                                        st.risk_origin_ids.retain(|x| x != &r.meta.uuid);
-                                    }
-                                }
-                            }
-                        });
-
-                    egui::ComboBox::from_id_salt(format!("st_sm_{idx}"))
-                        .selected_text(format!(
-                            "{} ({})",
-                            lbl.t("Mesures", "Measures"),
-                            st.security_measure_ids.len()
-                        ))
-                        .show_ui(ui, |ui| {
-                            for m in &sms {
-                                let mut has = st.security_measure_ids.contains(&m.meta.uuid);
-                                if ui.checkbox(&mut has, &m.meta.name).changed() {
-                                    if has {
-                                        st.security_measure_ids.push(m.meta.uuid.clone());
-                                    } else {
-                                        st.security_measure_ids.retain(|x| x != &m.meta.uuid);
-                                    }
-                                }
-                            }
-                        });
-                });
-
-                ui.add(
-                    egui::TextEdit::singleline(&mut st.justification)
-                        .hint_text(lbl.t("Justification...", "Justification...")),
-                );
+                    });
+                }
             });
-        }
     });
 
     if let Some(i) = del {
         app.project.stakeholders.remove(i);
+        if sel_idx >= app.project.stakeholders.len() {
+            sel_idx = app.project.stakeholders.len().saturating_sub(1);
+        }
+        ui.data_mut(|d| d.insert_temp(sel_id, sel_idx));
+        return;
+    }
+
+    ui.data_mut(|d| d.insert_temp(sel_id, sel_idx));
+
+    if let Some(st) = app.project.stakeholders.get_mut(sel_idx) {
+        ui.add_space(8.0);
+        let (init_summary, res_summary) = &summaries[sel_idx];
+        crate::ui_kit::card(ui, |ui| {
+            ui.strong(format!("{} : {}", lbl.t("Édition de la partie prenante", "Editing Stakeholder"), st.meta.name));
+            ui.separator();
+            ui.label(
+                egui::RichText::new(format!("{}: {init_summary}", lbl.t("Danger initial", "Initial Danger"))).strong(),
+            );
+            danger_quotation_editor(ui, lbl, &mut st.initial_danger, &crit, &format!("st_init_{sel_idx}"));
+
+            ui.label(
+                egui::RichText::new(format!("{}: {res_summary}", lbl.t("Danger résiduel", "Residual Danger"))).strong(),
+            );
+            danger_quotation_editor(ui, lbl, &mut st.residual_danger, &crit, &format!("st_res_{sel_idx}"));
+
+            ui.horizontal_wrapped(|ui| {
+                egui::ComboBox::from_id_salt(format!("st_ba_{sel_idx}"))
+                    .selected_text(format!("{} ({})", lbl.business_assets(), st.business_asset_ids.len()))
+                    .show_ui(ui, |ui| {
+                        for b in &bas {
+                            let mut has = st.business_asset_ids.contains(&b.meta.uuid);
+                            if ui.checkbox(&mut has, &b.meta.name).changed() {
+                                if has { st.business_asset_ids.push(b.meta.uuid.clone()); }
+                                else { st.business_asset_ids.retain(|x| x != &b.meta.uuid); }
+                            }
+                        }
+                    });
+                egui::ComboBox::from_id_salt(format!("st_ro_{sel_idx}"))
+                    .selected_text(format!("{} ({})", lbl.t("Sources de risque", "Risk Origins"), st.risk_origin_ids.len()))
+                    .show_ui(ui, |ui| {
+                        for r in &ros {
+                            let mut has = st.risk_origin_ids.contains(&r.meta.uuid);
+                            if ui.checkbox(&mut has, &r.meta.name).changed() {
+                                if has { st.risk_origin_ids.push(r.meta.uuid.clone()); }
+                                else { st.risk_origin_ids.retain(|x| x != &r.meta.uuid); }
+                            }
+                        }
+                    });
+                egui::ComboBox::from_id_salt(format!("st_sm_{sel_idx}"))
+                    .selected_text(format!("{} ({})", lbl.t("Mesures", "Measures"), st.security_measure_ids.len()))
+                    .show_ui(ui, |ui| {
+                        for m in &sms {
+                            let mut has = st.security_measure_ids.contains(&m.meta.uuid);
+                            if ui.checkbox(&mut has, &m.meta.name).changed() {
+                                if has { st.security_measure_ids.push(m.meta.uuid.clone()); }
+                                else { st.security_measure_ids.retain(|x| x != &m.meta.uuid); }
+                            }
+                        }
+                    });
+            });
+            ui.add_space(4.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut st.justification)
+                    .desired_width(f32::INFINITY)
+                    .hint_text(lbl.t("Justification...", "Justification...")),
+            );
+        });
     }
 }
 
 fn show_ecosystem_radar(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
-    ui.label(lbl.t(
-        "Cartographie du niveau de danger de l'écosystème (Anneaux d'exposition, position initiale et résiduelle)",
-        "Ecosystem Danger Mapping (Exposure Rings, Initial & Residual Positions)",
-    ));
+    ui.horizontal(|ui| {
+        ui.label(lbl.t(
+            "Cartographie du niveau de danger de l'écosystème (Anneaux d'exposition, position initiale et résiduelle)",
+            "Ecosystem Danger Mapping (Exposure Rings, Initial & Residual Positions)",
+        ));
+        if ui.small_button(lbl.t("Exporter SVG...", "Export SVG...")).clicked() {
+            if let Some(path) = rfd::FileDialog::new().set_file_name("radar_ecosysteme.svg").save_file() {
+                let svg = render_ecosystem_svg(&app.project);
+                match std::fs::write(&path, svg) {
+                    Ok(_) => app.status_msg = format!("SVG exporté: {}", path.display()),
+                    Err(e) => app.status_msg = format!("Erreur SVG: {e}"),
+                }
+            }
+        }
+    });
 
     let (response, painter) = ui.allocate_painter(
         egui::vec2(ui.available_width().min(660.0), 400.0),
@@ -1333,4 +1375,52 @@ fn show_strategic_scenarios(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
     if containers_dirty {
         save_containers(ss, &containers);
     }
+}
+
+fn render_ecosystem_svg(project: &Project) -> String {
+    let mut svg = String::from(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="680" height="440" viewBox="0 0 680 440">
+<rect width="680" height="440" fill="#181c24" rx="8"/>
+<text x="20" y="28" fill="#ffffff" font-family="sans-serif" font-size="14" font-weight="bold">Radar Écosystème — Nexus Risk</text>
+"##,
+    );
+    let cx = 340.0_f32;
+    let cy = 225.0_f32;
+    let max_r = 165.0_f32;
+    for (frac, col, lbl) in [
+        (1.0_f32, "rgba(220,50,60,0.22)", "4"),
+        (0.75, "rgba(255,140,40,0.22)", "3"),
+        (0.50, "rgba(245,215,66,0.22)", "2"),
+        (0.25, "rgba(0,200,120,0.25)", "1"),
+    ] {
+        let r = max_r * frac;
+        svg.push_str(&format!(
+            "<circle cx=\"{cx:.1}\" cy=\"{cy:.1}\" r=\"{r:.1}\" fill=\"{col}\" stroke=\"#64748b\" stroke-width=\"1\"/>\n\
+             <text x=\"{cx:.1}\" y=\"{:.1}\" fill=\"#cbd5e1\" font-family=\"sans-serif\" font-size=\"10\" text-anchor=\"middle\">{lbl}</text>\n",
+            cy - r + 12.0
+        ));
+    }
+    let n = project.stakeholders.len().max(1);
+    for (i, st) in project.stakeholders.iter().enumerate() {
+        let angle = (i as f32) * std::f32::consts::TAU / (n as f32) - std::f32::consts::FRAC_PI_2;
+        let x2 = cx + angle.cos() * max_r;
+        let y2 = cy + angle.sin() * max_r;
+        svg.push_str(&format!(
+            "<line x1=\"{cx:.1}\" y1=\"{cy:.1}\" x2=\"{x2:.1}\" y2=\"{y2:.1}\" stroke=\"#475569\" stroke-dasharray=\"3,3\"/>\n"
+        ));
+        let score = arm_calc::compute_danger(project, &st.initial_danger)
+            .map(|r| r.exposure as f32)
+            .unwrap_or(1.0);
+        let frac = (score / 4.0).clamp(0.15, 1.0);
+        let px = cx + angle.cos() * max_r * frac;
+        let py = cy + angle.sin() * max_r * frac;
+        let name = st.meta.name.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        svg.push_str(&format!(
+            "<circle cx=\"{px:.1}\" cy=\"{py:.1}\" r=\"6\" fill=\"#e11d48\" stroke=\"#ffffff\" stroke-width=\"1.5\"/>\n\
+             <text x=\"{:.1}\" y=\"{:.1}\" fill=\"#f8fafc\" font-family=\"sans-serif\" font-size=\"11\">{name}</text>\n",
+            px + 9.0, py + 4.0
+        ));
+    }
+    svg.push_str("</svg>\n");
+    svg
 }

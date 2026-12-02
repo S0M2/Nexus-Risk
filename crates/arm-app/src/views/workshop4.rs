@@ -572,6 +572,50 @@ fn show_operational(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
             }
             active_path_id = Some(path_id);
         }
+        if ui.button(lbl.t("Aligner", "Auto-Layout")).clicked() {
+            let lane_w = 640.0 / (phases_snapshot.len().max(1) as f32);
+            let mut lane_counts: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+            for (idx, n) in rs.operational_scenario.nodes.iter_mut().enumerate() {
+                let col_idx = phases_snapshot
+                    .iter()
+                    .position(|(pid, _)| pid == &n.phase_id)
+                    .unwrap_or(idx % phases_snapshot.len().max(1));
+                let row_in_col = *lane_counts.entry(col_idx).and_modify(|c| *c += 1).or_insert(0);
+                n.x = 18.0 + (col_idx as f32) * lane_w;
+                n.y = 45.0 + (row_in_col as f32) * 58.0;
+            }
+        }
+        if ui.button(lbl.t("Exporter SVG...", "Export SVG...")).clicked() {
+            if let Some(path) = rfd::FileDialog::new().set_file_name("graphe_attaque.svg").save_file() {
+                let mut svg = format!(
+                    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"300\" viewBox=\"0 0 720 300\">\n\
+                     <rect width=\"720\" height=\"300\" fill=\"#f8fafc\" rx=\"6\"/>\n\
+                     <text x=\"16\" y=\"24\" fill=\"#133859\" font-family=\"sans-serif\" font-size=\"13\" font-weight=\"bold\">{}</text>\n",
+                    rs.meta.name.replace('&', "&amp;").replace('<', "&lt;")
+                );
+                for l in &rs.operational_scenario.links {
+                    if let (Some(a), Some(b)) = (
+                        rs.operational_scenario.nodes.iter().find(|n| n.uuid == l.source_node_id),
+                        rs.operational_scenario.nodes.iter().find(|n| n.uuid == l.target_node_id),
+                    ) {
+                        svg.push_str(&format!(
+                            "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#475569\" stroke-width=\"1.8\"/>\n",
+                            a.x + 60.0, a.y + 18.0, b.x + 60.0, b.y + 18.0
+                        ));
+                    }
+                }
+                for n in &rs.operational_scenario.nodes {
+                    let lbl_txt = n.label.replace('&', "&amp;").replace('<', "&lt;");
+                    svg.push_str(&format!(
+                        "<rect x=\"{:.1}\" y=\"{:.1}\" width=\"120\" height=\"34\" rx=\"5\" fill=\"#133859\" stroke=\"#94a3b8\"/>\n\
+                         <text x=\"{:.1}\" y=\"{:.1}\" fill=\"#ffffff\" font-family=\"sans-serif\" font-size=\"10\" text-anchor=\"middle\">{lbl_txt}</text>\n",
+                        n.x, n.y, n.x + 60.0, n.y + 21.0
+                    ));
+                }
+                svg.push_str("</svg>\n");
+                let _ = std::fs::write(&path, svg);
+            }
+        }
 
         let cur_path_name = active_path_id
             .as_deref()
@@ -1560,128 +1604,133 @@ fn cvss_combo(
 }
 
 fn show_vulnerabilities(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
-    if ui
-        .button(lbl.t("+ Ajouter une vulnérabilité", "+ Add Vulnerability"))
-        .clicked()
-    {
-        app.project.vulnerabilities.push(Vulnerability {
-            meta: NamedItem::new(format!("CVE-2026-{}", 1000 + app.project.vulnerabilities.len())),
-            cvss: Some(7.5),
-            status: "Open".into(),
-            ..Default::default()
-        });
-    }
-
-    let sas = app.project.supporting_assets.clone();
-    let mut del = None;
-
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        for (idx, v) in app.project.vulnerabilities.iter_mut().enumerate() {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.checkbox(&mut v.meta.retained, "");
-                    ui.text_edit_singleline(&mut v.meta.name);
-                    let mut cvss = v.cvss.unwrap_or(0.0);
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut cvss)
-                                .range(0.0..=10.0)
-                                .speed(0.1)
-                                .prefix("CVSS: "),
-                        )
-                        .changed()
-                    {
-                        v.cvss = Some(cvss);
-                    }
-                    ui.add(
-                        egui::TextEdit::singleline(&mut v.status)
-                            .desired_width(90.0)
-                            .hint_text(lbl.t("Statut", "Status")),
-                    );
-                    ui.add(
-                        egui::TextEdit::singleline(&mut v.date)
-                            .desired_width(90.0)
-                            .hint_text("YYYY-MM-DD"),
-                    );
-                    if ui.button(lbl.t("Suppr.", "Del.")).clicked() {
-                        del = Some(idx);
-                    }
-                });
-
-                // Full CVSS vector fields
-                ui.horizontal_wrapped(|ui| {
-                    cvss_combo(
-                        ui,
-                        format!("vuln_av_{idx}"),
-                        "AV",
-                        &mut v.attack_vector,
-                        &[
-                            ("N", "Network"),
-                            ("A", "Adjacent"),
-                            ("L", "Local"),
-                            ("P", "Physical"),
-                        ],
-                    );
-                    cvss_combo(
-                        ui,
-                        format!("vuln_ac_{idx}"),
-                        "AC",
-                        &mut v.attack_complexity,
-                        &[("L", "Low"), ("H", "High")],
-                    );
-                    cvss_combo(
-                        ui,
-                        format!("vuln_pr_{idx}"),
-                        "PR",
-                        &mut v.privileges_required,
-                        &[("N", "None"), ("L", "Low"), ("H", "High")],
-                    );
-                    cvss_combo(
-                        ui,
-                        format!("vuln_ui_{idx}"),
-                        "UI",
-                        &mut v.user_interaction,
-                        &[("N", "None"), ("R", "Required")],
-                    );
-                    cvss_combo(
-                        ui,
-                        format!("vuln_s_{idx}"),
-                        "S",
-                        &mut v.scope,
-                        &[("U", "Unchanged"), ("C", "Changed")],
-                    );
-                });
-
-                ui.horizontal_wrapped(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut v.references)
-                            .desired_width(240.0)
-                            .hint_text(lbl.t("Références / URL...", "References / URL...")),
-                    );
-                    egui::ComboBox::from_id_salt(format!("vuln_sa_{idx}"))
-                        .selected_text(format!(
-                            "{} ({})",
-                            lbl.t("Biens supports", "Supporting Assets"),
-                            v.supporting_asset_ids.len()
-                        ))
-                        .show_ui(ui, |ui| {
-                            for sa in &sas {
-                                let mut has = v.supporting_asset_ids.contains(&sa.meta.uuid);
-                                if ui.checkbox(&mut has, &sa.meta.name).changed() {
-                                    if has {
-                                        v.supporting_asset_ids.push(sa.meta.uuid.clone());
-                                    } else {
-                                        v.supporting_asset_ids.retain(|x| x != &sa.meta.uuid);
-                                    }
-                                }
-                            }
-                        });
-                });
+    crate::ui_kit::section_bar(ui, lbl.t("Vulnérabilités", "Vulnerabilities"), |ui| {
+        if ui
+            .button(lbl.t("+ Ajouter une vulnérabilité", "+ Add Vulnerability"))
+            .clicked()
+        {
+            app.project.vulnerabilities.push(Vulnerability {
+                meta: NamedItem::new(format!("CVE-2026-{}", 1000 + app.project.vulnerabilities.len())),
+                cvss: Some(7.5),
+                status: "Open".into(),
+                ..Default::default()
             });
         }
     });
 
+    let sas = app.project.supporting_assets.clone();
+    let sel_id = ui.make_persistent_id("ws4_sel_vuln");
+    let mut sel_idx: usize = ui.data_mut(|d| d.get_temp(sel_id)).unwrap_or(0);
+    if sel_idx >= app.project.vulnerabilities.len() {
+        sel_idx = app.project.vulnerabilities.len().saturating_sub(1);
+    }
+    let mut del = None;
+
+    crate::ui_kit::card(ui, |ui| {
+        crate::ui_kit::data_table(ui, "ws4_vuln_table")
+            .column(egui_extras::Column::exact(38.0).resizable(false))
+            .column(egui_extras::Column::exact(42.0).resizable(false))
+            .column(egui_extras::Column::initial(220.0).at_least(120.0).resizable(true))
+            .column(egui_extras::Column::exact(85.0).resizable(true))
+            .column(egui_extras::Column::initial(95.0).at_least(65.0).resizable(true))
+            .column(egui_extras::Column::initial(100.0).at_least(75.0).resizable(true))
+            .column(egui_extras::Column::initial(140.0).at_least(80.0).resizable(true))
+            .column(egui_extras::Column::remainder().at_least(115.0))
+            .header(26.0, |mut header| {
+                crate::ui_kit::table_header_cell(&mut header, "#");
+                crate::ui_kit::table_header_cell(&mut header, "Ret.");
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Vulnérabilité / CVE", "Vulnerability / CVE"));
+                crate::ui_kit::table_header_cell(&mut header, "CVSS");
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Statut", "Status"));
+                crate::ui_kit::table_header_cell(&mut header, "Date");
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Biens supports", "Supporting Assets"));
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Actions", "Actions"));
+            })
+            .body(|mut body| {
+                for (idx, v) in app.project.vulnerabilities.iter_mut().enumerate() {
+                    let selected = sel_idx == idx;
+                    body.row(30.0, |mut row| {
+                        row.set_selected(selected);
+                        crate::ui_kit::table_index_cell(&mut row, idx + 1, selected);
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            ui.checkbox(&mut v.meta.retained, "");
+                        });
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            let r = crate::ui_kit::table_text_edit(ui, &mut v.meta.name, "");
+                            if r.gained_focus() || r.clicked() {
+                                sel_idx = idx;
+                            }
+                        });
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            let mut cvss = v.cvss.unwrap_or(0.0);
+                            if ui.add(egui::DragValue::new(&mut cvss).range(0.0..=10.0).speed(0.1)).changed() {
+                                v.cvss = Some(cvss);
+                            }
+                        });
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            crate::ui_kit::table_text_edit(ui, &mut v.status, lbl.t("Statut", "Status"));
+                        });
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            crate::ui_kit::table_text_edit(ui, &mut v.date, "YYYY-MM-DD");
+                        });
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            ui.label(format!("{} ({})", lbl.t("Actifs", "Assets"), v.supporting_asset_ids.len()));
+                        });
+                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                            if ui.small_button(lbl.t("Détails", "Edit")).clicked() {
+                                sel_idx = idx;
+                            }
+                            if ui.small_button(lbl.t("Suppr.", "Del.")).clicked() {
+                                del = Some(idx);
+                            }
+                        });
+                    });
+                }
+            });
+    });
+
     if let Some(i) = del {
         app.project.vulnerabilities.remove(i);
+        if sel_idx >= app.project.vulnerabilities.len() {
+            sel_idx = app.project.vulnerabilities.len().saturating_sub(1);
+        }
+        ui.data_mut(|d| d.insert_temp(sel_id, sel_idx));
+        return;
+    }
+
+    ui.data_mut(|d| d.insert_temp(sel_id, sel_idx));
+
+    if let Some(v) = app.project.vulnerabilities.get_mut(sel_idx) {
+        ui.add_space(8.0);
+        crate::ui_kit::card(ui, |ui| {
+            ui.strong(format!("{} : {}", lbl.t("Vecteur CVSS & Liens", "CVSS Vector & Links"), v.meta.name));
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                cvss_combo(ui, format!("vuln_av_{sel_idx}"), "AV", &mut v.attack_vector, &[("N", "Network"), ("A", "Adjacent"), ("L", "Local"), ("P", "Physical")]);
+                cvss_combo(ui, format!("vuln_ac_{sel_idx}"), "AC", &mut v.attack_complexity, &[("L", "Low"), ("H", "High")]);
+                cvss_combo(ui, format!("vuln_pr_{sel_idx}"), "PR", &mut v.privileges_required, &[("N", "None"), ("L", "Low"), ("H", "High")]);
+                cvss_combo(ui, format!("vuln_ui_{sel_idx}"), "UI", &mut v.user_interaction, &[("N", "None"), ("R", "Required")]);
+                cvss_combo(ui, format!("vuln_s_{sel_idx}"), "S", &mut v.scope, &[("U", "Unchanged"), ("C", "Changed")]);
+            });
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut v.references)
+                        .desired_width(280.0)
+                        .hint_text(lbl.t("Références / URL...", "References / URL...")),
+                );
+                egui::ComboBox::from_id_salt(format!("vuln_sa_{sel_idx}"))
+                    .selected_text(format!("{} ({})", lbl.t("Biens supports", "Supporting Assets"), v.supporting_asset_ids.len()))
+                    .show_ui(ui, |ui| {
+                        for sa in &sas {
+                            let mut has = v.supporting_asset_ids.contains(&sa.meta.uuid);
+                            if ui.checkbox(&mut has, &sa.meta.name).changed() {
+                                if has { v.supporting_asset_ids.push(sa.meta.uuid.clone()); }
+                                else { v.supporting_asset_ids.retain(|x| x != &sa.meta.uuid); }
+                            }
+                        }
+                    });
+            });
+        });
     }
 }

@@ -502,7 +502,12 @@ fn show_residual(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                                     });
                             });
                             crate::ui_kit::table_cell(&mut row, false, |ui| {
-                                ui.label(egui::RichText::new(eff_rl_name).strong());
+                                let delta_txt = if init_rl != "-" && eff_rl_name != "-" && init_rl != eff_rl_name {
+                                    format!("{init_rl} -> {eff_rl_name}")
+                                } else {
+                                    eff_rl_name.to_string()
+                                };
+                                ui.label(egui::RichText::new(delta_txt).strong());
                             });
                             crate::ui_kit::table_cell(&mut row, false, |ui| {
                                 crate::ui_kit::table_text_edit(ui, &mut eval.description, lbl.t("Description...", "Description..."));

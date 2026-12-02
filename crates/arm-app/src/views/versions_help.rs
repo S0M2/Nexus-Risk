@@ -12,6 +12,8 @@ pub fn show(app: &mut ArmApp, ui: &mut egui::Ui) {
     ui.separator();
 
     show_versions_section(app, ui, &lbl);
+    ui.add_space(10.0);
+    show_project_diff_section(app, ui, &lbl);
     ui.add_space(14.0);
     ui.separator();
     ui.add_space(8.0);
@@ -111,6 +113,126 @@ fn show_versions_section(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
         app.project.versions.remove(idx);
         app.status_msg = lbl.t("Version supprimée", "Version deleted").into();
     }
+}
+
+fn show_project_diff_section(app: &ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
+    crate::ui_kit::section_bar(
+        ui,
+        lbl.t("Comparateur de versions (Diff vs dernière sauvegarde)", "Version Diff (Current vs Last Saved)"),
+        |_ui| {},
+    );
+    let Ok(base) = serde_json::from_str::<Project>(&app.last_saved_json) else {
+        return;
+    };
+    let cur = &app.project;
+
+    let diff_names = |old: Vec<&str>, new: Vec<&str>| -> String {
+        let added: Vec<&str> = new.iter().copied().filter(|x| !old.contains(x)).collect();
+        let removed: Vec<&str> = old.iter().copied().filter(|x| !new.contains(x)).collect();
+        let mut parts = Vec::new();
+        if !added.is_empty() {
+            parts.push(format!("+ {}", added.join(", ")));
+        }
+        if !removed.is_empty() {
+            parts.push(format!("- {}", removed.join(", ")));
+        }
+        if parts.is_empty() { "-".to_string() } else { parts.join(" | ") }
+    };
+
+    let rows: Vec<(&str, usize, usize, String)> = vec![
+        (
+            lbl.business_assets(),
+            base.business_assets.len(),
+            cur.business_assets.len(),
+            diff_names(
+                base.business_assets.iter().map(|x| x.meta.name.as_str()).collect(),
+                cur.business_assets.iter().map(|x| x.meta.name.as_str()).collect(),
+            ),
+        ),
+        (
+            lbl.t("Biens supports", "Supporting Assets"),
+            base.supporting_assets.len(),
+            cur.supporting_assets.len(),
+            diff_names(
+                base.supporting_assets.iter().map(|x| x.meta.name.as_str()).collect(),
+                cur.supporting_assets.iter().map(|x| x.meta.name.as_str()).collect(),
+            ),
+        ),
+        (
+            lbl.feared_events(),
+            base.feared_events.len(),
+            cur.feared_events.len(),
+            diff_names(
+                base.feared_events.iter().map(|x| x.meta.name.as_str()).collect(),
+                cur.feared_events.iter().map(|x| x.meta.name.as_str()).collect(),
+            ),
+        ),
+        (
+            lbl.t("Mesures de sécurité", "Security Measures"),
+            base.security_measures.len(),
+            cur.security_measures.len(),
+            diff_names(
+                base.security_measures.iter().map(|x| x.meta.name.as_str()).collect(),
+                cur.security_measures.iter().map(|x| x.meta.name.as_str()).collect(),
+            ),
+        ),
+        (
+            lbl.t("Parties prenantes", "Stakeholders"),
+            base.stakeholders.len(),
+            cur.stakeholders.len(),
+            diff_names(
+                base.stakeholders.iter().map(|x| x.meta.name.as_str()).collect(),
+                cur.stakeholders.iter().map(|x| x.meta.name.as_str()).collect(),
+            ),
+        ),
+        (
+            lbl.t("Scénarios stratégiques", "Strategic Scenarios"),
+            base.strategic_scenarios.len(),
+            cur.strategic_scenarios.len(),
+            diff_names(
+                base.strategic_scenarios.iter().map(|x| x.meta.name.as_str()).collect(),
+                cur.strategic_scenarios.iter().map(|x| x.meta.name.as_str()).collect(),
+            ),
+        ),
+        (
+            lbl.t("Plan de traitement (PACS)", "Treatment Plan (RTP)"),
+            base.rtp_items.len(),
+            cur.rtp_items.len(),
+            diff_names(
+                base.rtp_items.iter().map(|x| x.meta.name.as_str()).collect(),
+                cur.rtp_items.iter().map(|x| x.meta.name.as_str()).collect(),
+            ),
+        ),
+    ];
+
+    crate::ui_kit::card(ui, |ui| {
+        crate::ui_kit::data_table(ui, "version_diff_table")
+            .column(egui_extras::Column::initial(190.0).at_least(110.0).resizable(true))
+            .column(egui_extras::Column::exact(80.0).resizable(false))
+            .column(egui_extras::Column::exact(80.0).resizable(false))
+            .column(egui_extras::Column::exact(70.0).resizable(false))
+            .column(egui_extras::Column::remainder().at_least(180.0))
+            .header(26.0, |mut header| {
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Catégorie", "Category"));
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Avant", "Before"));
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Actuel", "Current"));
+                crate::ui_kit::table_header_cell(&mut header, "Delta");
+                crate::ui_kit::table_header_cell(&mut header, lbl.t("Détails (+/-)", "Details (+/-)"));
+            })
+            .body(|mut body| {
+                for (cat, before, after, details) in rows {
+                    let delta = after as isize - before as isize;
+                    let delta_str = if delta > 0 { format!("+{delta}") } else { format!("{delta}") };
+                    body.row(28.0, |mut row| {
+                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.strong(cat); });
+                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(format!("{before}")); });
+                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(format!("{after}")); });
+                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(delta_str); });
+                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(details); });
+                    });
+                }
+            });
+    });
 }
 
 fn show_methodology_guide(ui: &mut egui::Ui, lbl: &Labels) {

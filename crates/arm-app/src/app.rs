@@ -67,6 +67,50 @@ pub struct ArmApp {
     pub sidebar_width: f32,
     pub ui_zoom: f32,
     pub audit_log: Vec<String>,
+    pub last_saved_json: String,
+    pub last_autosave: std::time::Instant,
+    pub recent_files: Vec<String>,
+    pub last_window_title: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+struct UserPrefs {
+    sidebar_width: f32,
+    dark_mode: bool,
+    ui_zoom: f32,
+    recent_files: Vec<String>,
+}
+
+impl Default for UserPrefs {
+    fn default() -> Self {
+        Self {
+            sidebar_width: 290.0,
+            dark_mode: false,
+            ui_zoom: 1.0,
+            recent_files: Vec::new(),
+        }
+    }
+}
+
+fn prefs_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("nexus-risk"))
+}
+
+fn load_prefs() -> UserPrefs {
+    prefs_dir()
+        .map(|d| d.join("prefs.json"))
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<UserPrefs>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_prefs(prefs: &UserPrefs) {
+    if let Some(dir) = prefs_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(json) = serde_json::to_string_pretty(prefs) {
+            let _ = std::fs::write(dir.join("prefs.json"), json);
+        }
+    }
 }
 
 fn find_libraries_dir() -> Option<PathBuf> {
@@ -83,7 +127,8 @@ pub fn apply_arm_light_theme(ctx: &egui::Context) {
 
 impl ArmApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        apply_arm_light_theme(&cc.egui_ctx);
+        let prefs = load_prefs();
+        crate::ui_kit::apply_theme(&cc.egui_ctx, prefs.dark_mode);
 
         let libraries = find_libraries_dir()
             .map(|d| arm_xmi::load_libraries_dir(&d))
@@ -93,6 +138,7 @@ impl ArmApp {
         let checker_problems = arm_checker::run_all_checks(&project);
 
         let last_undo_json = serde_json::to_string(&project).unwrap_or_default();
+        let last_saved_json = last_undo_json.clone();
         Self {
             project,
             active_tab: NavTab::Workshop1,
@@ -110,7 +156,7 @@ impl ArmApp {
             checker_problems,
             status_msg: "Prêt — Nexus Risk (EBIOS RM)".into(),
             current_file: None,
-            dark_mode: false,
+            dark_mode: prefs.dark_mode,
             dragging_node_uuid: None,
             linking_from_uuid: None,
             undo_stack: Vec::new(),
@@ -133,9 +179,61 @@ impl ArmApp {
             cmd_palette_open: false,
             cmd_palette_query: String::new(),
             sidebar_visible: true,
-            sidebar_width: 290.0,
-            ui_zoom: 1.0,
+            sidebar_width: prefs.sidebar_width.clamp(220.0, 480.0),
+            ui_zoom: prefs.ui_zoom.clamp(0.85, 1.35),
             audit_log: vec!["Session Nexus Risk démarrée".into()],
+            last_saved_json,
+            last_autosave: std::time::Instant::now(),
+            recent_files: prefs.recent_files,
+            last_window_title: String::new(),
+        }
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.last_undo_json != self.last_saved_json
+    }
+
+    pub fn mark_saved(&mut self) {
+        if let Ok(json) = serde_json::to_string(&self.project) {
+            self.last_saved_json = json.clone();
+            self.last_undo_json = json;
+        }
+    }
+
+    pub fn push_recent_file(&mut self, path: &std::path::Path) {
+        let s = path.display().to_string();
+        self.recent_files.retain(|x| x != &s);
+        self.recent_files.insert(0, s);
+        self.recent_files.truncate(8);
+        self.persist_prefs();
+    }
+
+    pub fn persist_prefs(&self) {
+        save_prefs(&UserPrefs {
+            sidebar_width: self.sidebar_width,
+            dark_mode: self.dark_mode,
+            ui_zoom: self.ui_zoom,
+            recent_files: self.recent_files.clone(),
+        });
+    }
+
+    pub fn open_path(&mut self, path: PathBuf) {
+        let res = if path.extension().and_then(|e| e.to_str()) == Some("arm") {
+            arm_xmi::load_project_xmi(&path)
+        } else {
+            arm_xmi::load_project_json(&path)
+        };
+        match res {
+            Ok(p) => {
+                self.push_undo();
+                self.project = p;
+                self.current_file = Some(path.clone());
+                self.push_recent_file(&path);
+                self.refresh_checks();
+                self.mark_saved();
+                self.status_msg = format!("Projet '{}' chargé", self.project.name);
+            }
+            Err(e) => self.status_msg = format!("Erreur: {e}"),
         }
     }
 
@@ -295,21 +393,7 @@ impl ArmApp {
             .add_filter("ARM Project", &["arm", "json"])
             .pick_file()
         {
-            let res = if path.extension().and_then(|e| e.to_str()) == Some("arm") {
-                arm_xmi::load_project_xmi(&path)
-            } else {
-                arm_xmi::load_project_json(&path)
-            };
-            match res {
-                Ok(p) => {
-                    self.push_undo();
-                    self.project = p;
-                    self.current_file = Some(path);
-                    self.refresh_checks();
-                    self.status_msg = format!("Projet '{}' chargé", self.project.name);
-                }
-                Err(e) => self.status_msg = format!("Erreur: {e}"),
-            }
+            self.open_path(path);
         }
     }
 
@@ -320,7 +404,9 @@ impl ArmApp {
         {
             match arm_xmi::save_project_json(&self.project, &path) {
                 Ok(_) => {
-                    self.current_file = Some(path);
+                    self.current_file = Some(path.clone());
+                    self.push_recent_file(&path);
+                    self.mark_saved();
                     self.status_msg = "Enregistré (JSON)".into();
                 }
                 Err(e) => self.status_msg = format!("Erreur: {e}"),
@@ -336,7 +422,10 @@ impl ArmApp {
                 arm_xmi::save_project_json(&self.project, &path)
             };
             match res {
-                Ok(_) => self.status_msg = format!("Enregistré: {}", path.display()),
+                Ok(_) => {
+                    self.mark_saved();
+                    self.status_msg = format!("Enregistré: {}", path.display());
+                }
                 Err(e) => self.status_msg = format!("Erreur: {e}"),
             }
         } else {
@@ -513,6 +602,26 @@ impl ArmApp {
                     self.open_project_dialog();
                     ui.close_menu();
                 }
+                if !self.recent_files.is_empty() {
+                    let recents = self.recent_files.clone();
+                    let mut open_recent: Option<PathBuf> = None;
+                    ui.menu_button(lbl.t("Fichiers récents", "Recent Files"), |ui| {
+                        for r in &recents {
+                            let label = std::path::Path::new(r)
+                                .file_name()
+                                .map(|n| n.to_string_lossy().to_string())
+                                .unwrap_or_else(|| r.clone());
+                            if ui.button(label).on_hover_text(r).clicked() {
+                                open_recent = Some(PathBuf::from(r));
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                    if let Some(p) = open_recent {
+                        self.open_path(p);
+                        ui.close_menu();
+                    }
+                }
                 if ui.button(lbl.t("Enregistrer JSON...", "Save JSON...")).clicked() {
                     self.save_project_dialog();
                     ui.close_menu();
@@ -627,6 +736,7 @@ impl ArmApp {
             }
             if ui.button(if self.dark_mode { "Clair" } else { "Sombre" }).clicked() {
                 self.dark_mode = !self.dark_mode;
+                self.persist_prefs();
                 if self.dark_mode {
                     crate::ui_kit::apply_theme(ctx, true);
                 } else {
@@ -836,6 +946,24 @@ impl eframe::App for ArmApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         ctx.set_zoom_factor(self.ui_zoom);
 
+        let dirty = self.is_dirty();
+        let wanted_title = if dirty {
+            format!("* Nexus Risk 3.4.0 — {}", self.project.name)
+        } else {
+            format!("Nexus Risk 3.4.0 — {}", self.project.name)
+        };
+        if wanted_title != self.last_window_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(wanted_title.clone()));
+            self.last_window_title = wanted_title;
+        }
+        if dirty && self.last_autosave.elapsed().as_secs() >= 60 {
+            if let Some(dir) = prefs_dir() {
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = arm_xmi::save_project_json(&self.project, &dir.join("autosave.arm.json"));
+            }
+            self.last_autosave = std::time::Instant::now();
+        }
+
         // Global keyboard shortcuts (Cmd/Ctrl + K, B, S, Z, Shift+Z)
         let (k_pressed, b_pressed, s_pressed, z_pressed, shift_z_pressed) = ctx.input(|i| {
             let cmd = i.modifiers.command || i.modifiers.ctrl;
@@ -872,7 +1000,8 @@ impl eframe::App for ArmApp {
 
         egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(format!("Projet: {}", self.project.name));
+                let dirty_tag = if self.is_dirty() { " *" } else { "" };
+                ui.label(format!("Projet: {}{}", self.project.name, dirty_tag));
                 ui.separator();
                 let alert_rgb = if self.checker_problems.is_empty() {
                     [46, 125, 50]
@@ -895,6 +1024,7 @@ impl eframe::App for ArmApp {
                 for &(z, z_lbl) in &[(0.90_f32, "90%"), (1.0_f32, "100%"), (1.15_f32, "115%"), (1.30_f32, "130%")] {
                     if ui.selectable_label((self.ui_zoom - z).abs() < 0.02, z_lbl).clicked() {
                         self.ui_zoom = z;
+                        self.persist_prefs();
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1270,6 +1400,9 @@ impl eframe::App for ArmApp {
                     if drag_resp.dragged() {
                         self.sidebar_width = (self.sidebar_width + drag_resp.drag_delta().x).clamp(220.0, 480.0);
                     }
+                    if drag_resp.drag_stopped() {
+                        self.persist_prefs();
+                    }
                 });
         }
 
@@ -1489,6 +1622,7 @@ impl ArmApp {
                         && ui.button(lbl.t("Basculer Thème Sombre / Clair", "Toggle Dark / Light Theme")).clicked()
                     {
                         self.dark_mode = !self.dark_mode;
+                        self.persist_prefs();
                         crate::ui_kit::apply_theme(ctx, self.dark_mode);
                         close = true;
                     }

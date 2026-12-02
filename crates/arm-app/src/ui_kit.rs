@@ -416,6 +416,59 @@ pub fn table_header_cell(header: &mut egui_extras::TableRow<'_, '_>, label: &str
     });
 }
 
+/// Sort direction for clickable table column headers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortDir {
+    None,
+    Asc,
+    Desc,
+}
+
+impl SortDir {
+    pub fn next(self) -> Self {
+        match self {
+            Self::None => Self::Asc,
+            Self::Asc => Self::Desc,
+            Self::Desc => Self::None,
+        }
+    }
+}
+
+/// Clickable header cell with sort arrow (`^` / `v`) when active.
+pub fn table_sortable_header_cell(
+    header: &mut egui_extras::TableRow<'_, '_>,
+    label: &str,
+    dir: SortDir,
+) -> bool {
+    let mut clicked = false;
+    header.col(|ui| {
+        let dark = ui.visuals().dark_mode;
+        let bg = if dark { egui::Color32::from_rgb(36, 52, 74) } else { TABLE_HEADER_BG };
+        let border = if dark { egui::Color32::from_rgb(68, 84, 108) } else { TABLE_BORDER };
+        let fg = if dark { egui::Color32::from_rgb(222, 232, 248) } else { NAVY };
+        let rect = ui.max_rect();
+        ui.painter().rect_filled(rect, 0.0, bg);
+        ui.painter().line_segment(
+            [rect.left_bottom(), rect.right_bottom()],
+            egui::Stroke::new(1.0_f32, border),
+        );
+        ui.painter().line_segment(
+            [rect.right_top(), rect.right_bottom()],
+            egui::Stroke::new(1.0_f32, border),
+        );
+        let text = match dir {
+            SortDir::None => label.to_string(),
+            SortDir::Asc => format!("{label} ^"),
+            SortDir::Desc => format!("{label} v"),
+        };
+        ui.add_space(6.0);
+        if ui.add(egui::Label::new(egui::RichText::new(text).strong().size(12.5).color(fg)).sense(egui::Sense::click())).clicked() {
+            clicked = true;
+        }
+    });
+    clicked
+}
+
 /// Paints a `#EFF4FA` filter cell (or dark-slate in dark mode) directly beneath the header row.
 pub fn table_filter_cell(
     row: &mut egui_extras::TableRow<'_, '_>,
