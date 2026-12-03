@@ -303,7 +303,7 @@ fn show_planning(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                             });
                         }
                         crate::ui_kit::table_cell(&mut row, false, |ui| {
-                            if ui.small_button("Suppr.").clicked() { del_p = Some(i); }
+                            if crate::ui_kit::delete_button(ui).clicked() { del_p = Some(i); }
                         });
                     });
                 }
@@ -362,7 +362,7 @@ fn show_planning(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                             crate::ui_kit::table_text_edit(ui, &mut dw.name, lbl.t("Objet / description...", "Name / description..."));
                         });
                         crate::ui_kit::table_cell(&mut row, false, |ui| {
-                            if ui.small_button("Suppr.").clicked() { del_dw = Some(i); }
+                            if crate::ui_kit::delete_button(ui).clicked() { del_dw = Some(i); }
                         });
                     });
                 }
@@ -453,12 +453,8 @@ fn show_missions_table(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
         if names.is_empty() { "-".into() } else { names.join(", ") }
     };
 
-    let mut mission_rows: Vec<(String, String, String, String, String, String, String)> = Vec::new();
-    for m in &app.project.missions {
-        if m.business_asset_ids.is_empty() {
-            mission_rows.push((m.meta.name.clone(), "-".into(), "-".into(), "-".into(), "-".into(), "-".into(), "-".into()));
-            continue;
-        }
+    for (m_idx, m) in app.project.missions.iter().enumerate() {
+        let mut rows_for_m: Vec<(String, String, String, String, String, String)> = Vec::new();
         for ba_id in &m.business_asset_ids {
             let Some(ba) = app.project.business_assets.iter().find(|b| &b.meta.uuid == ba_id) else { continue };
             let ba_label = if ba.meta.short_name.is_empty() {
@@ -469,67 +465,85 @@ fn show_missions_table(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
             let nat = find_nature(ba.nature_id.as_deref());
             let ba_own = find_deps(&ba.depositary_ids);
             if ba.supporting_asset_ids.is_empty() {
-                mission_rows.push((m.meta.name.clone(), ba_label, nat, ba_own, "-".into(), "-".into(), "-".into()));
+                rows_for_m.push((ba_label, nat, ba_own, "-".into(), "-".into(), "-".into()));
             } else {
-                for sa_id in &ba.supporting_asset_ids {
+                for (sa_i, sa_id) in ba.supporting_asset_ids.iter().enumerate() {
+                    let ba_disp = if sa_i == 0 { ba_label.clone() } else { String::new() };
+                    let nat_disp = if sa_i == 0 { nat.clone() } else { String::new() };
+                    let own_disp = if sa_i == 0 { ba_own.clone() } else { String::new() };
                     if let Some(sa) = app.project.supporting_assets.iter().find(|s| &s.meta.uuid == sa_id) {
                         let sa_label = if sa.meta.short_name.is_empty() {
                             sa.meta.name.clone()
                         } else {
                             format!("{} - {}", sa.meta.short_name, sa.meta.name)
                         };
-                        mission_rows.push((
-                            m.meta.name.clone(),
-                            ba_label.clone(),
-                            nat.clone(),
-                            ba_own.clone(),
+                        rows_for_m.push((
+                            ba_disp,
+                            nat_disp,
+                            own_disp,
                             sa_label,
                             find_cats(&sa.supporting_asset_type_ids),
                             find_deps(&sa.depositary_ids),
                         ));
                     } else {
-                        mission_rows.push((m.meta.name.clone(), ba_label.clone(), nat.clone(), ba_own.clone(), "-".into(), "-".into(), "-".into()));
+                        rows_for_m.push((ba_disp, nat_disp, own_disp, "-".into(), "-".into(), "-".into()));
                     }
                 }
             }
         }
-    }
 
-    crate::ui_kit::card(ui, |ui| {
-        crate::ui_kit::data_table(ui, "missions_full_table")
-            .column(egui_extras::Column::exact(38.0).resizable(false))
-            .column(egui_extras::Column::initial(150.0).at_least(80.0).resizable(true))
-            .column(egui_extras::Column::initial(160.0).at_least(90.0).resizable(true))
-            .column(egui_extras::Column::initial(100.0).at_least(65.0).resizable(true))
-            .column(egui_extras::Column::initial(130.0).at_least(80.0).resizable(true))
-            .column(egui_extras::Column::initial(180.0).at_least(90.0).resizable(true))
-            .column(egui_extras::Column::initial(130.0).at_least(80.0).resizable(true))
-            .column(egui_extras::Column::remainder().at_least(90.0))
-            .header(26.0, |mut header| {
-                crate::ui_kit::table_header_cell(&mut header, "#");
-                crate::ui_kit::table_header_cell(&mut header, "Mission");
-                crate::ui_kit::table_header_cell(&mut header, lbl.t("Valeur métier (Nom)", "Business Asset"));
-                crate::ui_kit::table_header_cell(&mut header, lbl.t("Nature", "Nature"));
-                crate::ui_kit::table_header_cell(&mut header, lbl.t("Propriétaires VM", "BA Owners"));
-                crate::ui_kit::table_header_cell(&mut header, lbl.t("Bien support (Nom)", "Supporting Asset"));
-                crate::ui_kit::table_header_cell(&mut header, lbl.t("Catégories", "Categories"));
-                crate::ui_kit::table_header_cell(&mut header, lbl.t("Propriétaires BS", "SA Owners"));
-            })
-            .body(|mut body| {
-                for (idx, (m_name, ba_lbl, nat, ba_own, sa_lbl, cats, sa_own)) in mission_rows.iter().enumerate() {
-                    body.row(28.0, |mut row| {
-                        crate::ui_kit::table_index_cell(&mut row, idx + 1, false);
-                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(m_name); });
-                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(ba_lbl); });
-                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(nat); });
-                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(ba_own); });
-                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(sa_lbl); });
-                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(cats); });
-                        crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(sa_own); });
-                    });
-                }
-            });
-    });
+        let hdr_lbl = format!(
+            "Mission {} : {} ({} {} / {} {})",
+            m_idx + 1,
+            m.meta.name,
+            m.business_asset_ids.len(),
+            lbl.business_assets(),
+            rows_for_m.len(),
+            lbl.t("lignes", "rows")
+        );
+        crate::ui_kit::card(ui, |ui| {
+            egui::CollapsingHeader::new(egui::RichText::new(hdr_lbl).strong())
+                .id_salt(format!("mission_tree_{m_idx}"))
+                .default_open(true)
+                .show(ui, |ui| {
+                    if rows_for_m.is_empty() {
+                        ui.label(lbl.t("Aucune valeur métier liée à cette mission.", "No business assets linked to this mission."));
+                        return;
+                    }
+                    crate::ui_kit::data_table(ui, format!("missions_tree_table_{m_idx}"))
+                        .column(egui_extras::Column::exact(34.0).resizable(false))
+                        .column(egui_extras::Column::initial(180.0).at_least(100.0).resizable(true))
+                        .column(egui_extras::Column::initial(100.0).at_least(65.0).resizable(true))
+                        .column(egui_extras::Column::initial(140.0).at_least(80.0).resizable(true))
+                        .column(egui_extras::Column::initial(200.0).at_least(100.0).resizable(true))
+                        .column(egui_extras::Column::initial(135.0).at_least(80.0).resizable(true))
+                        .column(egui_extras::Column::remainder().at_least(90.0))
+                        .header(26.0, |mut header| {
+                            crate::ui_kit::table_header_cell(&mut header, "#");
+                            crate::ui_kit::table_header_cell(&mut header, lbl.t("Valeur métier", "Business Asset"));
+                            crate::ui_kit::table_header_cell(&mut header, lbl.t("Nature", "Nature"));
+                            crate::ui_kit::table_header_cell(&mut header, lbl.t("Propriétaires VM", "BA Owners"));
+                            crate::ui_kit::table_header_cell(&mut header, lbl.t("Bien support", "Supporting Asset"));
+                            crate::ui_kit::table_header_cell(&mut header, lbl.t("Catégories", "Categories"));
+                            crate::ui_kit::table_header_cell(&mut header, lbl.t("Propriétaires BS", "SA Owners"));
+                        })
+                        .body(|mut body| {
+                            for (idx, (ba_lbl, nat, ba_own, sa_lbl, cats, sa_own)) in rows_for_m.iter().enumerate() {
+                                body.row(28.0, |mut row| {
+                                    crate::ui_kit::table_index_cell(&mut row, idx + 1, false);
+                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.strong(ba_lbl); });
+                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(nat); });
+                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(ba_own); });
+                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(sa_lbl); });
+                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(cats); });
+                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(sa_own); });
+                                });
+                            }
+                        });
+                });
+        });
+        ui.add_space(6.0);
+    }
 }
 
 fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
@@ -1010,7 +1024,7 @@ fn render_ba_table_row(
         if ui.small_button(lbl.t("Détails", "Edit")).clicked() {
             *selected_row = idx;
         }
-        if ui.small_button("Suppr.").clicked() {
+        if crate::ui_kit::delete_button(ui).clicked() {
             *del = Some(idx);
         }
     });
@@ -1529,7 +1543,7 @@ fn render_sa_table_row(
         if ui.small_button(lbl.t("Détails", "Edit")).clicked() {
             *selected_row = idx;
         }
-        if ui.small_button("Suppr.").clicked() {
+        if crate::ui_kit::delete_button(ui).clicked() {
             *del = Some(idx);
         }
     });
@@ -1704,7 +1718,7 @@ fn show_feared_events(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                                 });
                         });
                         crate::ui_kit::table_cell(&mut row, false, |ui| {
-                            if ui.small_button("Suppr.").clicked() { del = Some(idx); }
+                            if crate::ui_kit::delete_button(ui).clicked() { del = Some(idx); }
                         });
                     });
                 }
@@ -1870,7 +1884,7 @@ fn show_security_criteria_table(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Label
                             crate::ui_kit::table_text_edit(ui, &mut c.meta.short_name, "");
                         });
                         crate::ui_kit::table_cell(&mut row, false, |ui| {
-                            if ui.small_button("Suppr.").clicked() { del = Some(i); }
+                            if crate::ui_kit::delete_button(ui).clicked() { del = Some(i); }
                         });
                     });
                 }
@@ -1919,7 +1933,7 @@ fn show_natures_table(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                             crate::ui_kit::table_text_edit(ui, &mut n.meta.description, "");
                         });
                         crate::ui_kit::table_cell(&mut row, false, |ui| {
-                            if ui.small_button("Suppr.").clicked() { del = Some(i); }
+                            if crate::ui_kit::delete_button(ui).clicked() { del = Some(i); }
                         });
                     });
                 }
@@ -1969,7 +1983,7 @@ fn show_sat_table(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                             crate::ui_kit::table_text_edit(ui, &mut t.meta.short_name, "");
                         });
                         crate::ui_kit::table_cell(&mut row, false, |ui| {
-                            if ui.small_button("Suppr.").clicked() { del = Some(i); }
+                            if crate::ui_kit::delete_button(ui).clicked() { del = Some(i); }
                         });
                     });
                 }
@@ -2083,7 +2097,7 @@ fn show_depositaries_table(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                         crate::ui_kit::table_text_edit(ui, &mut d.meta.description, "");
                     });
                     crate::ui_kit::table_cell(&mut row, false, |ui| {
-                        if ui.small_button("Suppr.").clicked() { del = Some(i); }
+                        if crate::ui_kit::delete_button(ui).clicked() { del = Some(i); }
                     });
                 });
             });
@@ -2143,7 +2157,7 @@ fn show_impacts_table(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                                 });
                         });
                         crate::ui_kit::table_cell(&mut row, false, |ui| {
-                            if ui.small_button("Suppr.").clicked() { del = Some(idx); }
+                            if crate::ui_kit::delete_button(ui).clicked() { del = Some(idx); }
                         });
                     });
                 }

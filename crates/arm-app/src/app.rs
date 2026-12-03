@@ -262,6 +262,12 @@ impl ArmApp {
             self.open_tabs[idx].title = title.to_string();
             self.active_open_tab = idx;
         } else {
+            if self.open_tabs.len() >= 6 {
+                let evict = if self.active_open_tab == 0 { 1 } else { 0 };
+                if evict < self.open_tabs.len() {
+                    self.open_tabs.remove(evict);
+                }
+            }
             self.open_tabs.push(OpenEditorTab {
                 title: title.to_string(),
                 tab,
@@ -1548,7 +1554,9 @@ impl eframe::App for ArmApp {
                             self.audit_log.remove(0);
                         }
                     }
-                    self.last_undo_json = cur_json;
+                    arm_calc::sync_project_links(&mut self.project);
+                    self.checker_problems = arm_checker::run_all_checks(&self.project);
+                    self.last_undo_json = serde_json::to_string(&self.project).unwrap_or(cur_json);
                 }
             }
         }

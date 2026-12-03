@@ -30,8 +30,10 @@ pub fn apply_theme(ctx: &egui::Context, dark: bool) {
         v.faint_bg_color = egui::Color32::from_rgb(31, 38, 50);
         v.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(28, 35, 46);
         v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0_f32, dark_border);
+        v.widgets.noninteractive.fg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(206, 216, 230));
         v.widgets.inactive.bg_fill = egui::Color32::from_rgb(36, 44, 58);
         v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0_f32, dark_border);
+        v.widgets.inactive.fg_stroke = egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(220, 228, 240));
         v.widgets.hovered.bg_fill = egui::Color32::from_rgb(48, 60, 78);
         v.widgets.active.bg_fill = egui::Color32::from_rgb(56, 74, 98);
         v.selection.bg_fill = NAVY_LIGHT;
@@ -544,6 +546,20 @@ pub fn table_cell(row: &mut egui_extras::TableRow<'_, '_>, selected: bool, add_c
         ui.add_space(4.0);
         add_contents(ui);
     });
+}
+
+/// Subtle frameless delete button for table rows to avoid heavy gray chrome.
+pub fn delete_button(ui: &mut egui::Ui) -> egui::Response {
+    let col = if ui.visuals().dark_mode {
+        egui::Color32::from_rgb(244, 114, 114)
+    } else {
+        egui::Color32::from_rgb(190, 50, 50)
+    };
+    ui.add(
+        egui::Button::new(egui::RichText::new("x").color(col).strong().size(13.0))
+            .frame(false),
+    )
+    .on_hover_text("Supprimer")
 }
 
 /// Full-width single-line text edit inside a resizable table column.

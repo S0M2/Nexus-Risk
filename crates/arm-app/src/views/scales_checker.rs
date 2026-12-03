@@ -49,6 +49,7 @@ fn render_matrix_editor<T>(
         row_items.iter().collect()
     };
 
+    egui::ScrollArea::horizontal().id_salt(grid_id).show(ui, |ui| {
     egui::Grid::new(grid_id).spacing([4.0, 4.0]).show(ui, |ui| {
         ui.label("");
         for c in col_items {
@@ -99,41 +100,71 @@ fn render_matrix_editor<T>(
             ui.end_row();
         }
     });
+    });
+}
+
+fn scale_kind_label(kind: ScaleKind, lbl: &Labels) -> &'static str {
+    match kind {
+        ScaleKind::ConfidentialityLevel => lbl.t("Confidentialité", "Confidentiality"),
+        ScaleKind::SecurityNeed => lbl.t("Besoins de sécurité", "Security Needs"),
+        ScaleKind::ImpactLevel => lbl.t("Niveaux d'impact", "Impact Levels"),
+        ScaleKind::Severity => lbl.t("Gravité", "Severity"),
+        ScaleKind::Likelihood => lbl.t("Vraisemblance", "Likelihood"),
+        ScaleKind::SuccessProbability => lbl.t("Prob. de succès", "Success Prob."),
+        ScaleKind::TechnicalDifficulty => lbl.t("Diff. technique", "Tech. Difficulty"),
+        ScaleKind::RiskLevel => lbl.t("Niveaux de risque", "Risk Levels"),
+        ScaleKind::Motivation => lbl.t("Motivation", "Motivation"),
+        ScaleKind::Resources => lbl.t("Ressources", "Resources"),
+        ScaleKind::Activity => lbl.t("Activité", "Activity"),
+        ScaleKind::Relevance => lbl.t("Pertinence", "Relevance"),
+        ScaleKind::Exposure => lbl.t("Exposition", "Exposure"),
+        ScaleKind::CyberReliability => lbl.t("Fiabilité cyber", "Cyber Reliability"),
+        ScaleKind::Danger => lbl.t("Danger", "Danger"),
+        ScaleKind::DangerQuotationCriteria => lbl.t("Critères de danger", "Danger Criteria"),
+        ScaleKind::TreatmentChoice => lbl.t("Choix de traitement", "Treatment Choices"),
+        ScaleKind::CostComplexity => lbl.t("Coût / Complexité", "Cost / Complexity"),
+        ScaleKind::DueDate => lbl.t("Échéances", "Due Dates"),
+        ScaleKind::CheckDate => lbl.t("Dates de contrôle", "Check Dates"),
+        ScaleKind::Status => lbl.t("Statuts", "Statuses"),
+    }
 }
 
 pub fn show_scales(app: &mut ArmApp, ui: &mut egui::Ui) {
     let lbl = Labels::new(app.project.language, app.project.project_type);
-    ui.heading(lbl.t("Échelles & Matrices de cotation", "Scales & Rating Matrices"));
-    ui.separator();
+    crate::ui_kit::section_bar(ui, lbl.t("Échelles & Matrices de cotation", "Scales & Rating Matrices"), |_ui| {});
 
-    ui.horizontal_wrapped(|ui| {
-        for kind in [
-            ScaleKind::ConfidentialityLevel,
-            ScaleKind::SecurityNeed,
-            ScaleKind::ImpactLevel,
-            ScaleKind::Severity,
-            ScaleKind::Likelihood,
-            ScaleKind::SuccessProbability,
-            ScaleKind::TechnicalDifficulty,
-            ScaleKind::RiskLevel,
-            ScaleKind::Motivation,
-            ScaleKind::Resources,
-            ScaleKind::Activity,
-            ScaleKind::Relevance,
-            ScaleKind::Exposure,
-            ScaleKind::CyberReliability,
-            ScaleKind::Danger,
-            ScaleKind::DangerQuotationCriteria,
-            ScaleKind::TreatmentChoice,
-            ScaleKind::CostComplexity,
-            ScaleKind::DueDate,
-            ScaleKind::CheckDate,
-            ScaleKind::Status,
-        ] {
-            ui.selectable_value(&mut app.selected_scale, kind, format!("{kind:?}"));
-        }
+    crate::ui_kit::card(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            for kind in [
+                ScaleKind::ConfidentialityLevel,
+                ScaleKind::SecurityNeed,
+                ScaleKind::ImpactLevel,
+                ScaleKind::Severity,
+                ScaleKind::Likelihood,
+                ScaleKind::SuccessProbability,
+                ScaleKind::TechnicalDifficulty,
+                ScaleKind::RiskLevel,
+                ScaleKind::Motivation,
+                ScaleKind::Resources,
+                ScaleKind::Activity,
+                ScaleKind::Relevance,
+                ScaleKind::Exposure,
+                ScaleKind::CyberReliability,
+                ScaleKind::Danger,
+                ScaleKind::DangerQuotationCriteria,
+                ScaleKind::TreatmentChoice,
+                ScaleKind::CostComplexity,
+                ScaleKind::DueDate,
+                ScaleKind::CheckDate,
+                ScaleKind::Status,
+            ] {
+                if crate::ui_kit::tab_pill(ui, app.selected_scale == kind, scale_kind_label(kind, &lbl)).clicked() {
+                    app.selected_scale = kind;
+                }
+            }
+        });
     });
-    ui.separator();
+    ui.add_space(6.0);
 
     if let Some(scale) = app.project.scales.get_mut(&app.selected_scale) {
         ui.horizontal(|ui| {
