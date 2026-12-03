@@ -548,6 +548,116 @@ pub fn table_cell(row: &mut egui_extras::TableRow<'_, '_>, selected: bool, add_c
     });
 }
 
+/// Context-menu / keyboard row actions for data tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RowAction {
+    #[default]
+    None,
+    Select,
+    MoveUp,
+    MoveDown,
+    Duplicate,
+    ToggleRetained,
+    Delete,
+}
+
+pub fn table_row_menu(ui: &mut egui::Ui, action: &mut RowAction) {
+    if ui.button("Monter").clicked() {
+        *action = RowAction::MoveUp;
+        ui.close_menu();
+    }
+    if ui.button("Descendre").clicked() {
+        *action = RowAction::MoveDown;
+        ui.close_menu();
+    }
+    ui.separator();
+    if ui.button("Dupliquer").clicked() {
+        *action = RowAction::Duplicate;
+        ui.close_menu();
+    }
+    if ui.button("Basculer Retenu").clicked() {
+        *action = RowAction::ToggleRetained;
+        ui.close_menu();
+    }
+    ui.separator();
+    if ui.button(egui::RichText::new("Supprimer").color(egui::Color32::from_rgb(220, 60, 60))).clicked() {
+        *action = RowAction::Delete;
+        ui.close_menu();
+    }
+}
+
+/// Interactive `#` index cell: click to select row, right-click for row context menu.
+pub fn table_index_cell_ctx(
+    row: &mut egui_extras::TableRow<'_, '_>,
+    num: usize,
+    selected: bool,
+    action: &mut RowAction,
+) {
+    row.col(|ui| {
+        let dark = ui.visuals().dark_mode;
+        let bg = if selected {
+            if dark { egui::Color32::from_rgb(45, 72, 108) } else { TABLE_ROW_SEL }
+        } else if dark {
+            egui::Color32::from_rgb(32, 46, 66)
+        } else {
+            TABLE_INDEX_BG
+        };
+        let border = if dark { egui::Color32::from_rgb(68, 84, 108) } else { TABLE_BORDER };
+        let fg = if dark { egui::Color32::from_rgb(210, 224, 244) } else { NAVY };
+        let rect = ui.max_rect();
+        ui.painter().rect_filled(rect, 0.0, bg);
+        ui.painter().line_segment(
+            [rect.left_bottom(), rect.right_bottom()],
+            egui::Stroke::new(1.0_f32, border),
+        );
+        ui.painter().line_segment(
+            [rect.right_top(), rect.right_bottom()],
+            egui::Stroke::new(1.0_f32, border),
+        );
+        let resp = ui.interact(rect, ui.id().with(("idx_ctx", num)), egui::Sense::click());
+        if resp.clicked() && *action == RowAction::None {
+            *action = RowAction::Select;
+        }
+        resp.context_menu(|ui| table_row_menu(ui, action));
+        ui.with_layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
+            ui.label(egui::RichText::new(format!("{num}")).strong().size(12.0).color(fg));
+        });
+    });
+}
+
+/// Interactive data cell: click selects row, right-click opens row context menu.
+pub fn table_cell_ctx(
+    row: &mut egui_extras::TableRow<'_, '_>,
+    selected: bool,
+    action: &mut RowAction,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    row.col(|ui| {
+        let dark = ui.visuals().dark_mode;
+        let rect = ui.max_rect();
+        if selected {
+            let sel_bg = if dark { egui::Color32::from_rgb(45, 72, 108) } else { TABLE_ROW_SEL };
+            ui.painter().rect_filled(rect, 0.0, sel_bg);
+        }
+        let border = if dark { egui::Color32::from_rgb(60, 74, 94) } else { TABLE_BORDER };
+        ui.painter().line_segment(
+            [rect.left_bottom(), rect.right_bottom()],
+            egui::Stroke::new(0.5_f32, border),
+        );
+        ui.painter().line_segment(
+            [rect.right_top(), rect.right_bottom()],
+            egui::Stroke::new(0.5_f32, border),
+        );
+        let resp = ui.interact(rect, ui.id().with("cell_ctx"), egui::Sense::click());
+        if resp.clicked() && *action == RowAction::None {
+            *action = RowAction::Select;
+        }
+        resp.context_menu(|ui| table_row_menu(ui, action));
+        ui.add_space(4.0);
+        add_contents(ui);
+    });
+}
+
 /// Subtle frameless delete button for table rows to avoid heavy gray chrome.
 pub fn delete_button(ui: &mut egui::Ui) -> egui::Response {
     let col = if ui.visuals().dark_mode {

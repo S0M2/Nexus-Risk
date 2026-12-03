@@ -454,7 +454,7 @@ fn show_missions_table(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
     };
 
     for (m_idx, m) in app.project.missions.iter().enumerate() {
-        let mut rows_for_m: Vec<(String, String, String, String, String, String)> = Vec::new();
+        let mut rows_for_m: Vec<(String, String, String, Vec<String>, Vec<String>, Vec<String>)> = Vec::new();
         for ba_id in &m.business_asset_ids {
             let Some(ba) = app.project.business_assets.iter().find(|b| &b.meta.uuid == ba_id) else { continue };
             let ba_label = if ba.meta.short_name.is_empty() {
@@ -464,42 +464,30 @@ fn show_missions_table(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
             };
             let nat = find_nature(ba.nature_id.as_deref());
             let ba_own = find_deps(&ba.depositary_ids);
-            if ba.supporting_asset_ids.is_empty() {
-                rows_for_m.push((ba_label, nat, ba_own, "-".into(), "-".into(), "-".into()));
-            } else {
-                for (sa_i, sa_id) in ba.supporting_asset_ids.iter().enumerate() {
-                    let ba_disp = if sa_i == 0 { ba_label.clone() } else { String::new() };
-                    let nat_disp = if sa_i == 0 { nat.clone() } else { String::new() };
-                    let own_disp = if sa_i == 0 { ba_own.clone() } else { String::new() };
-                    if let Some(sa) = app.project.supporting_assets.iter().find(|s| &s.meta.uuid == sa_id) {
-                        let sa_label = if sa.meta.short_name.is_empty() {
-                            sa.meta.name.clone()
-                        } else {
-                            format!("{} - {}", sa.meta.short_name, sa.meta.name)
-                        };
-                        rows_for_m.push((
-                            ba_disp,
-                            nat_disp,
-                            own_disp,
-                            sa_label,
-                            find_cats(&sa.supporting_asset_type_ids),
-                            find_deps(&sa.depositary_ids),
-                        ));
+            let mut sa_labels = Vec::new();
+            let mut sa_cats = Vec::new();
+            let mut sa_owns = Vec::new();
+            for sa_id in &ba.supporting_asset_ids {
+                if let Some(sa) = app.project.supporting_assets.iter().find(|s| &s.meta.uuid == sa_id) {
+                    let sa_label = if sa.meta.short_name.is_empty() {
+                        sa.meta.name.clone()
                     } else {
-                        rows_for_m.push((ba_disp, nat_disp, own_disp, "-".into(), "-".into(), "-".into()));
-                    }
+                        format!("{} - {}", sa.meta.short_name, sa.meta.name)
+                    };
+                    sa_labels.push(sa_label);
+                    sa_cats.push(find_cats(&sa.supporting_asset_type_ids));
+                    sa_owns.push(find_deps(&sa.depositary_ids));
                 }
             }
+            rows_for_m.push((ba_label, nat, ba_own, sa_labels, sa_cats, sa_owns));
         }
 
         let hdr_lbl = format!(
-            "Mission {} : {} ({} {} / {} {})",
+            "Mission {} : {} ({} {})",
             m_idx + 1,
             m.meta.name,
-            m.business_asset_ids.len(),
-            lbl.business_assets(),
             rows_for_m.len(),
-            lbl.t("lignes", "rows")
+            lbl.business_assets(),
         );
         crate::ui_kit::card(ui, |ui| {
             egui::CollapsingHeader::new(egui::RichText::new(hdr_lbl).strong())
@@ -510,35 +498,54 @@ fn show_missions_table(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                         ui.label(lbl.t("Aucune valeur métier liée à cette mission.", "No business assets linked to this mission."));
                         return;
                     }
+                    let heights: Vec<f32> = rows_for_m
+                        .iter()
+                        .map(|(_, _, _, sas, _, _)| (sas.len().max(1) as f32 * 20.0 + 10.0).max(30.0))
+                        .collect();
                     crate::ui_kit::data_table(ui, format!("missions_tree_table_{m_idx}"))
                         .column(egui_extras::Column::exact(34.0).resizable(false))
                         .column(egui_extras::Column::initial(180.0).at_least(100.0).resizable(true))
-                        .column(egui_extras::Column::initial(100.0).at_least(65.0).resizable(true))
+                        .column(egui_extras::Column::initial(95.0).at_least(65.0).resizable(true))
+                        .column(egui_extras::Column::initial(145.0).at_least(80.0).resizable(true))
+                        .column(egui_extras::Column::initial(220.0).at_least(110.0).resizable(true))
                         .column(egui_extras::Column::initial(140.0).at_least(80.0).resizable(true))
-                        .column(egui_extras::Column::initial(200.0).at_least(100.0).resizable(true))
-                        .column(egui_extras::Column::initial(135.0).at_least(80.0).resizable(true))
-                        .column(egui_extras::Column::remainder().at_least(90.0))
+                        .column(egui_extras::Column::remainder().at_least(100.0))
                         .header(26.0, |mut header| {
                             crate::ui_kit::table_header_cell(&mut header, "#");
                             crate::ui_kit::table_header_cell(&mut header, lbl.t("Valeur métier", "Business Asset"));
                             crate::ui_kit::table_header_cell(&mut header, lbl.t("Nature", "Nature"));
                             crate::ui_kit::table_header_cell(&mut header, lbl.t("Propriétaires VM", "BA Owners"));
-                            crate::ui_kit::table_header_cell(&mut header, lbl.t("Bien support", "Supporting Asset"));
+                            crate::ui_kit::table_header_cell(&mut header, lbl.t("Biens supports", "Supporting Assets"));
                             crate::ui_kit::table_header_cell(&mut header, lbl.t("Catégories", "Categories"));
                             crate::ui_kit::table_header_cell(&mut header, lbl.t("Propriétaires BS", "SA Owners"));
                         })
-                        .body(|mut body| {
-                            for (idx, (ba_lbl, nat, ba_own, sa_lbl, cats, sa_own)) in rows_for_m.iter().enumerate() {
-                                body.row(28.0, |mut row| {
-                                    crate::ui_kit::table_index_cell(&mut row, idx + 1, false);
-                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.strong(ba_lbl); });
-                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(nat); });
-                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(ba_own); });
-                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(sa_lbl); });
-                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(cats); });
-                                    crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(sa_own); });
+                        .body(|body| {
+                            body.heterogeneous_rows(heights.into_iter(), |mut row| {
+                                let idx = row.index();
+                                let (ba_lbl, nat, ba_own, sa_lbls, cats_list, sa_owns) = &rows_for_m[idx];
+                                crate::ui_kit::table_index_cell(&mut row, idx + 1, false);
+                                crate::ui_kit::table_cell(&mut row, false, |ui| { ui.strong(ba_lbl); });
+                                crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(nat); });
+                                crate::ui_kit::table_cell(&mut row, false, |ui| { ui.label(ba_own); });
+                                crate::ui_kit::table_cell(&mut row, false, |ui| {
+                                    ui.vertical(|ui| {
+                                        if sa_lbls.is_empty() { ui.label("-"); }
+                                        else { for s in sa_lbls { ui.label(s); } }
+                                    });
                                 });
-                            }
+                                crate::ui_kit::table_cell(&mut row, false, |ui| {
+                                    ui.vertical(|ui| {
+                                        if cats_list.is_empty() { ui.label("-"); }
+                                        else { for c in cats_list { ui.label(c); } }
+                                    });
+                                });
+                                crate::ui_kit::table_cell(&mut row, false, |ui| {
+                                    ui.vertical(|ui| {
+                                        if sa_owns.is_empty() { ui.label("-"); }
+                                        else { for o in sa_owns { ui.label(o); } }
+                                    });
+                                });
+                            });
                         });
                 });
         });
@@ -577,7 +584,12 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
 
     // Master table (DHTMLX-style: per-column filters, dynamic grouping, inline editing, vector icons)
     let mut st: BaTableState = load_temp_state(ui, "ws1_ba_table_state");
-    let mut del = None;
+    let mut row_op: Option<(usize, crate::ui_kit::RowAction)> = None;
+    if !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) {
+        if app.selected_w1_row < app.project.business_assets.len() {
+            row_op = Some((app.selected_w1_row, crate::ui_kit::RowAction::Delete));
+        }
+    }
 
     crate::ui_kit::card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
@@ -684,9 +696,8 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                 .column(egui_extras::Column::initial(220.0).at_least(120.0).resizable(true))
                 .column(egui_extras::Column::initial(85.0).at_least(55.0).resizable(true))
                 .column(egui_extras::Column::initial(120.0).at_least(70.0).resizable(true))
-                .column(egui_extras::Column::initial(160.0).at_least(90.0).resizable(true))
-                .column(egui_extras::Column::initial(240.0).at_least(120.0).resizable(true))
-                .column(egui_extras::Column::remainder().at_least(115.0))
+                .column(egui_extras::Column::initial(170.0).at_least(90.0).resizable(true))
+                .column(egui_extras::Column::remainder().at_least(160.0))
         }
 
         let d2 = if st.sort_col == Some(2) { st.sort_dir } else { crate::ui_kit::SortDir::None };
@@ -707,7 +718,6 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
             }
             crate::ui_kit::table_header_cell(header, lbl.t("Propriétaires", "Owners"));
             crate::ui_kit::table_header_cell(header, lbl.t("Biens supports", "Supporting Assets"));
-            crate::ui_kit::table_header_cell(header, lbl.t("Actions", "Actions"));
         };
 
         let render_ba_filter_row = |row: &mut egui_extras::TableRow<'_, '_>, st: &mut BaTableState| {
@@ -725,7 +735,6 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
             crate::ui_kit::table_filter_cell(row, |ui| {
                 crate::ui_kit::table_text_edit(ui, &mut st.filter_owner, lbl.t("Propriétaire...", "Owner..."));
             });
-            crate::ui_kit::table_filter_cell(row, |_ui| {});
             crate::ui_kit::table_filter_cell(row, |_ui| {});
         };
 
@@ -759,11 +768,10 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                                 idx,
                                 &mut app.project.business_assets[idx],
                                 &mut app.selected_w1_row,
-                                &mut del,
+                                &mut row_op,
                                 &natures,
                                 &deps,
                                 &sas,
-                                lbl,
                             );
                         }
                     });
@@ -819,11 +827,10 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                                         idx,
                                         &mut app.project.business_assets[idx],
                                         &mut app.selected_w1_row,
-                                        &mut del,
+                                        &mut row_op,
                                         &natures,
                                         &deps,
                                         &sas,
-                                        lbl,
                                     );
                                 });
                             });
@@ -841,9 +848,40 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
     });
     save_temp_state(ui, "ws1_ba_table_state", st);
 
-    if let Some(i) = del {
-        app.project.business_assets.remove(i);
-        return;
+    if let Some((idx, op)) = row_op {
+        match op {
+            crate::ui_kit::RowAction::Select => app.selected_w1_row = idx,
+            crate::ui_kit::RowAction::MoveUp if idx > 0 => {
+                app.project.business_assets.swap(idx, idx - 1);
+                app.selected_w1_row = idx - 1;
+            }
+            crate::ui_kit::RowAction::MoveDown if idx + 1 < app.project.business_assets.len() => {
+                app.project.business_assets.swap(idx, idx + 1);
+                app.selected_w1_row = idx + 1;
+            }
+            crate::ui_kit::RowAction::Duplicate => {
+                if let Some(orig) = app.project.business_assets.get(idx).cloned() {
+                    let mut dup = orig;
+                    dup.meta.uuid = new_id();
+                    dup.meta.name = format!("{} (copie)", dup.meta.name);
+                    app.project.business_assets.push(dup);
+                    app.selected_w1_row = app.project.business_assets.len().saturating_sub(1);
+                }
+            }
+            crate::ui_kit::RowAction::ToggleRetained => {
+                if let Some(b) = app.project.business_assets.get_mut(idx) {
+                    b.meta.retained = !b.meta.retained;
+                }
+            }
+            crate::ui_kit::RowAction::Delete => {
+                app.project.business_assets.remove(idx);
+                if app.selected_w1_row >= app.project.business_assets.len() {
+                    app.selected_w1_row = app.project.business_assets.len().saturating_sub(1);
+                }
+                return;
+            }
+            _ => {}
+        }
     }
 
     // Detail inspector for selected Business Asset
@@ -949,32 +987,32 @@ fn render_ba_table_row(
     idx: usize,
     ba: &mut BusinessAsset,
     selected_row: &mut usize,
-    del: &mut Option<usize>,
+    row_op: &mut Option<(usize, crate::ui_kit::RowAction)>,
     natures: &[SimpleCatalogItem],
     deps: &[Depositary],
     sas: &[SupportingAsset],
-    lbl: &Labels,
 ) {
     let selected = *selected_row == idx;
     row.set_selected(selected);
-    crate::ui_kit::table_index_cell(row, idx + 1, selected);
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    let mut action = crate::ui_kit::RowAction::None;
+    crate::ui_kit::table_index_cell_ctx(row, idx + 1, selected, &mut action);
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         ui.checkbox(&mut ba.meta.retained, "");
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         draw_icon(ui, ArmIcon::Asset, 14.0, crate::ui_kit::WS_COLORS[0]);
         let r = crate::ui_kit::table_text_edit(ui, &mut ba.meta.name, "");
         if r.gained_focus() || r.clicked() {
             *selected_row = idx;
         }
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         let r_short = crate::ui_kit::table_text_edit(ui, &mut ba.meta.short_name, "");
         if r_short.gained_focus() || r_short.clicked() {
             *selected_row = idx;
         }
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         let nat_name = ba
             .nature_id
             .as_deref()
@@ -983,7 +1021,7 @@ fn render_ba_table_row(
             .unwrap_or("-");
         ui.label(nat_name);
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         ui.vertical(|ui| {
             if ba.depositary_ids.is_empty() {
                 ui.label("-");
@@ -999,7 +1037,7 @@ fn render_ba_table_row(
             }
         });
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         ui.vertical(|ui| {
             if ba.supporting_asset_ids.is_empty() {
                 ui.label("-");
@@ -1020,14 +1058,9 @@ fn render_ba_table_row(
             }
         });
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
-        if ui.small_button(lbl.t("Détails", "Edit")).clicked() {
-            *selected_row = idx;
-        }
-        if crate::ui_kit::delete_button(ui).clicked() {
-            *del = Some(idx);
-        }
-    });
+    if action != crate::ui_kit::RowAction::None {
+        *row_op = Some((idx, action));
+    }
 }
 
 fn show_supporting_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
@@ -1111,7 +1144,12 @@ fn show_supporting_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
         })
         .collect();
 
-    let mut del = None;
+    let mut sa_row_op: Option<(usize, crate::ui_kit::RowAction)> = None;
+    if !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) {
+        if st.selected_row < app.project.supporting_assets.len() {
+            sa_row_op = Some((st.selected_row, crate::ui_kit::RowAction::Delete));
+        }
+    }
     crate::ui_kit::card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(egui::RichText::new(lbl.t("Regrouper par :", "Group by:")).strong());
@@ -1212,12 +1250,11 @@ fn show_supporting_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
             table
                 .column(egui_extras::Column::exact(38.0).resizable(false))
                 .column(egui_extras::Column::exact(42.0).resizable(false))
-                .column(egui_extras::Column::initial(210.0).at_least(120.0).resizable(true))
+                .column(egui_extras::Column::initial(220.0).at_least(120.0).resizable(true))
                 .column(egui_extras::Column::initial(85.0).at_least(55.0).resizable(true))
-                .column(egui_extras::Column::initial(145.0).at_least(85.0).resizable(true))
-                .column(egui_extras::Column::initial(155.0).at_least(90.0).resizable(true))
+                .column(egui_extras::Column::initial(150.0).at_least(85.0).resizable(true))
                 .column(egui_extras::Column::initial(165.0).at_least(90.0).resizable(true))
-                .column(egui_extras::Column::remainder().at_least(115.0))
+                .column(egui_extras::Column::remainder().at_least(140.0))
         }
 
         let sd2 = if st.sort_col == Some(2) { st.sort_dir } else { crate::ui_kit::SortDir::None };
@@ -1235,7 +1272,6 @@ fn show_supporting_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
             crate::ui_kit::table_header_cell(header, lbl.t("Bien support parent", "Parent Supporting Asset"));
             crate::ui_kit::table_header_cell(header, lbl.t("Catégories", "Categories"));
             crate::ui_kit::table_header_cell(header, lbl.t("Propriétaires", "Owners"));
-            crate::ui_kit::table_header_cell(header, lbl.t("Actions", "Actions"));
         };
 
         let render_sa_filter_row = |row: &mut egui_extras::TableRow<'_, '_>, st: &mut SaTableState| {
@@ -1254,7 +1290,6 @@ fn show_supporting_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
             crate::ui_kit::table_filter_cell(row, |ui| {
                 crate::ui_kit::table_text_edit(ui, &mut st.filter_owner, lbl.t("Propriétaire...", "Owner..."));
             });
-            crate::ui_kit::table_filter_cell(row, |_ui| {});
         };
 
         if filtered_indices.is_empty() {
@@ -1287,11 +1322,10 @@ fn show_supporting_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                                 idx,
                                 &mut app.project.supporting_assets[idx],
                                 &mut st.selected_row,
-                                &mut del,
+                                &mut sa_row_op,
                                 &sa_snapshot,
                                 &cats,
                                 &deps,
-                                lbl,
                             );
                         }
                     });
@@ -1347,11 +1381,10 @@ fn show_supporting_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                                         idx,
                                         &mut app.project.supporting_assets[idx],
                                         &mut st.selected_row,
-                                        &mut del,
+                                        &mut sa_row_op,
                                         &sa_snapshot,
                                         &cats,
                                         &deps,
-                                        lbl,
                                     );
                                 });
                             });
@@ -1368,13 +1401,41 @@ fn show_supporting_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
         }
     });
 
-    if let Some(i) = del {
-        app.project.supporting_assets.remove(i);
-        if st.selected_row >= app.project.supporting_assets.len() {
-            st.selected_row = app.project.supporting_assets.len().saturating_sub(1);
+    if let Some((idx, op)) = sa_row_op {
+        match op {
+            crate::ui_kit::RowAction::Select => st.selected_row = idx,
+            crate::ui_kit::RowAction::MoveUp if idx > 0 => {
+                app.project.supporting_assets.swap(idx, idx - 1);
+                st.selected_row = idx - 1;
+            }
+            crate::ui_kit::RowAction::MoveDown if idx + 1 < app.project.supporting_assets.len() => {
+                app.project.supporting_assets.swap(idx, idx + 1);
+                st.selected_row = idx + 1;
+            }
+            crate::ui_kit::RowAction::Duplicate => {
+                if let Some(orig) = app.project.supporting_assets.get(idx).cloned() {
+                    let mut dup = orig;
+                    dup.meta.uuid = new_id();
+                    dup.meta.name = format!("{} (copie)", dup.meta.name);
+                    app.project.supporting_assets.push(dup);
+                    st.selected_row = app.project.supporting_assets.len().saturating_sub(1);
+                }
+            }
+            crate::ui_kit::RowAction::ToggleRetained => {
+                if let Some(s) = app.project.supporting_assets.get_mut(idx) {
+                    s.meta.retained = !s.meta.retained;
+                }
+            }
+            crate::ui_kit::RowAction::Delete => {
+                app.project.supporting_assets.remove(idx);
+                if st.selected_row >= app.project.supporting_assets.len() {
+                    st.selected_row = app.project.supporting_assets.len().saturating_sub(1);
+                }
+                save_temp_state(ui, "ws1_sa_table_state", st);
+                return;
+            }
+            _ => {}
         }
-        save_temp_state(ui, "ws1_sa_table_state", st);
-        return;
     }
 
     // Detail Inspector for selected Supporting Asset
@@ -1461,32 +1522,32 @@ fn render_sa_table_row(
     idx: usize,
     sa: &mut SupportingAsset,
     selected_row: &mut usize,
-    del: &mut Option<usize>,
+    sa_row_op: &mut Option<(usize, crate::ui_kit::RowAction)>,
     sa_snapshot: &[(String, String)],
     cats: &[SupportingAssetType],
     deps: &[Depositary],
-    lbl: &Labels,
 ) {
     let selected = *selected_row == idx;
     row.set_selected(selected);
-    crate::ui_kit::table_index_cell(row, idx + 1, selected);
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    let mut action = crate::ui_kit::RowAction::None;
+    crate::ui_kit::table_index_cell_ctx(row, idx + 1, selected, &mut action);
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         ui.checkbox(&mut sa.meta.retained, "");
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         draw_icon(ui, ArmIcon::Server, 14.0, crate::ui_kit::NAVY);
         let r = crate::ui_kit::table_text_edit(ui, &mut sa.meta.name, "");
         if r.gained_focus() || r.clicked() {
             *selected_row = idx;
         }
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         let r_short = crate::ui_kit::table_text_edit(ui, &mut sa.meta.short_name, "");
         if r_short.gained_focus() || r_short.clicked() {
             *selected_row = idx;
         }
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         let cur_parent_id = sa.meta.properties.get("parent_sa_id").cloned();
         let cur_parent_lbl = cur_parent_id
             .as_deref()
@@ -1510,7 +1571,7 @@ fn render_sa_table_row(
                 }
             });
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         ui.vertical(|ui| {
             if sa.supporting_asset_type_ids.is_empty() {
                 ui.label("-");
@@ -1523,7 +1584,7 @@ fn render_sa_table_row(
             }
         });
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
+    crate::ui_kit::table_cell_ctx(row, selected, &mut action, |ui| {
         ui.vertical(|ui| {
             if sa.depositary_ids.is_empty() {
                 ui.label("-");
@@ -1539,14 +1600,9 @@ fn render_sa_table_row(
             }
         });
     });
-    crate::ui_kit::table_cell(row, selected, |ui| {
-        if ui.small_button(lbl.t("Détails", "Edit")).clicked() {
-            *selected_row = idx;
-        }
-        if crate::ui_kit::delete_button(ui).clicked() {
-            *del = Some(idx);
-        }
-    });
+    if action != crate::ui_kit::RowAction::None {
+        *sa_row_op = Some((idx, action));
+    }
 }
 
 fn show_feared_events(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {

@@ -169,7 +169,12 @@ fn show_stakeholders(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
         })
         .collect();
 
-    let mut del = None;
+    let mut row_op: Option<(usize, crate::ui_kit::RowAction)> = None;
+    if !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) {
+        if sel_idx < app.project.stakeholders.len() {
+            row_op = Some((sel_idx, crate::ui_kit::RowAction::Delete));
+        }
+    }
     crate::ui_kit::card(ui, |ui| {
         crate::ui_kit::data_table(ui, "ws3_stakeholders_table")
             .column(egui_extras::Column::exact(38.0).resizable(false))
@@ -177,9 +182,8 @@ fn show_stakeholders(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
             .column(egui_extras::Column::exact(48.0).resizable(false))
             .column(egui_extras::Column::initial(220.0).at_least(120.0).resizable(true))
             .column(egui_extras::Column::initial(150.0).at_least(90.0).resizable(true))
-            .column(egui_extras::Column::initial(150.0).at_least(90.0).resizable(true))
-            .column(egui_extras::Column::initial(150.0).at_least(90.0).resizable(true))
-            .column(egui_extras::Column::remainder().at_least(115.0))
+            .column(egui_extras::Column::initial(165.0).at_least(90.0).resizable(true))
+            .column(egui_extras::Column::remainder().at_least(120.0))
             .header(26.0, |mut header| {
                 crate::ui_kit::table_header_cell(&mut header, "#");
                 crate::ui_kit::table_header_cell(&mut header, "Ret.");
@@ -188,7 +192,6 @@ fn show_stakeholders(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                 crate::ui_kit::table_header_cell(&mut header, lbl.t("Type", "Type"));
                 crate::ui_kit::table_header_cell(&mut header, lbl.t("Danger initial", "Initial Danger"));
                 crate::ui_kit::table_header_cell(&mut header, lbl.t("Danger résiduel", "Residual Danger"));
-                crate::ui_kit::table_header_cell(&mut header, lbl.t("Actions", "Actions"));
             })
             .body(|mut body| {
                 for (idx, st) in app.project.stakeholders.iter_mut().enumerate() {
@@ -196,20 +199,21 @@ fn show_stakeholders(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                     let (init_s, res_s) = &summaries[idx];
                     body.row(30.0, |mut row| {
                         row.set_selected(selected);
-                        crate::ui_kit::table_index_cell(&mut row, idx + 1, selected);
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        let mut action = crate::ui_kit::RowAction::None;
+                        crate::ui_kit::table_index_cell_ctx(&mut row, idx + 1, selected, &mut action);
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             ui.checkbox(&mut st.meta.retained, "");
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             ui.checkbox(&mut st.critical, "");
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             let r = crate::ui_kit::table_text_edit(ui, &mut st.meta.name, "");
                             if r.gained_focus() || r.clicked() {
                                 sel_idx = idx;
                             }
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             let cur_type = st
                                 .stakeholder_type_id
                                 .as_deref()
@@ -230,32 +234,55 @@ fn show_stakeholders(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                                     }
                                 });
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             ui.label(init_s);
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             ui.label(res_s);
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
-                            if ui.small_button(lbl.t("Détails", "Edit")).clicked() {
-                                sel_idx = idx;
-                            }
-                            if ui.small_button(lbl.t("Suppr.", "Del.")).clicked() {
-                                del = Some(idx);
-                            }
-                        });
+                        if action != crate::ui_kit::RowAction::None {
+                            row_op = Some((idx, action));
+                        }
                     });
                 }
             });
     });
 
-    if let Some(i) = del {
-        app.project.stakeholders.remove(i);
-        if sel_idx >= app.project.stakeholders.len() {
-            sel_idx = app.project.stakeholders.len().saturating_sub(1);
+    if let Some((idx, op)) = row_op {
+        match op {
+            crate::ui_kit::RowAction::Select => sel_idx = idx,
+            crate::ui_kit::RowAction::MoveUp if idx > 0 => {
+                app.project.stakeholders.swap(idx, idx - 1);
+                sel_idx = idx - 1;
+            }
+            crate::ui_kit::RowAction::MoveDown if idx + 1 < app.project.stakeholders.len() => {
+                app.project.stakeholders.swap(idx, idx + 1);
+                sel_idx = idx + 1;
+            }
+            crate::ui_kit::RowAction::Duplicate => {
+                if let Some(orig) = app.project.stakeholders.get(idx).cloned() {
+                    let mut dup = orig;
+                    dup.meta.uuid = new_id();
+                    dup.meta.name = format!("{} (copie)", dup.meta.name);
+                    app.project.stakeholders.push(dup);
+                    sel_idx = app.project.stakeholders.len().saturating_sub(1);
+                }
+            }
+            crate::ui_kit::RowAction::ToggleRetained => {
+                if let Some(s) = app.project.stakeholders.get_mut(idx) {
+                    s.meta.retained = !s.meta.retained;
+                }
+            }
+            crate::ui_kit::RowAction::Delete => {
+                app.project.stakeholders.remove(idx);
+                if sel_idx >= app.project.stakeholders.len() {
+                    sel_idx = app.project.stakeholders.len().saturating_sub(1);
+                }
+                ui.data_mut(|d| d.insert_temp(sel_id, sel_idx));
+                return;
+            }
+            _ => {}
         }
-        ui.data_mut(|d| d.insert_temp(sel_id, sel_idx));
-        return;
     }
 
     ui.data_mut(|d| d.insert_temp(sel_id, sel_idx));

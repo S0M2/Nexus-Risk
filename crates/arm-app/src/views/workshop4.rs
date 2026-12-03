@@ -1624,18 +1624,22 @@ fn show_vulnerabilities(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
     if sel_idx >= app.project.vulnerabilities.len() {
         sel_idx = app.project.vulnerabilities.len().saturating_sub(1);
     }
-    let mut del = None;
+    let mut row_op: Option<(usize, crate::ui_kit::RowAction)> = None;
+    if !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) {
+        if sel_idx < app.project.vulnerabilities.len() {
+            row_op = Some((sel_idx, crate::ui_kit::RowAction::Delete));
+        }
+    }
 
     crate::ui_kit::card(ui, |ui| {
         crate::ui_kit::data_table(ui, "ws4_vuln_table")
             .column(egui_extras::Column::exact(38.0).resizable(false))
             .column(egui_extras::Column::exact(42.0).resizable(false))
-            .column(egui_extras::Column::initial(220.0).at_least(120.0).resizable(true))
+            .column(egui_extras::Column::initial(240.0).at_least(120.0).resizable(true))
             .column(egui_extras::Column::exact(85.0).resizable(true))
-            .column(egui_extras::Column::initial(95.0).at_least(65.0).resizable(true))
-            .column(egui_extras::Column::initial(100.0).at_least(75.0).resizable(true))
-            .column(egui_extras::Column::initial(140.0).at_least(80.0).resizable(true))
-            .column(egui_extras::Column::remainder().at_least(115.0))
+            .column(egui_extras::Column::initial(100.0).at_least(65.0).resizable(true))
+            .column(egui_extras::Column::initial(110.0).at_least(75.0).resizable(true))
+            .column(egui_extras::Column::remainder().at_least(120.0))
             .header(26.0, |mut header| {
                 crate::ui_kit::table_header_cell(&mut header, "#");
                 crate::ui_kit::table_header_cell(&mut header, "Ret.");
@@ -1644,58 +1648,81 @@ fn show_vulnerabilities(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                 crate::ui_kit::table_header_cell(&mut header, lbl.t("Statut", "Status"));
                 crate::ui_kit::table_header_cell(&mut header, "Date");
                 crate::ui_kit::table_header_cell(&mut header, lbl.t("Biens supports", "Supporting Assets"));
-                crate::ui_kit::table_header_cell(&mut header, lbl.t("Actions", "Actions"));
             })
             .body(|mut body| {
                 for (idx, v) in app.project.vulnerabilities.iter_mut().enumerate() {
                     let selected = sel_idx == idx;
                     body.row(30.0, |mut row| {
                         row.set_selected(selected);
-                        crate::ui_kit::table_index_cell(&mut row, idx + 1, selected);
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        let mut action = crate::ui_kit::RowAction::None;
+                        crate::ui_kit::table_index_cell_ctx(&mut row, idx + 1, selected, &mut action);
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             ui.checkbox(&mut v.meta.retained, "");
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             let r = crate::ui_kit::table_text_edit(ui, &mut v.meta.name, "");
                             if r.gained_focus() || r.clicked() {
                                 sel_idx = idx;
                             }
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             let mut cvss = v.cvss.unwrap_or(0.0);
                             if ui.add(egui::DragValue::new(&mut cvss).range(0.0..=10.0).speed(0.1)).changed() {
                                 v.cvss = Some(cvss);
                             }
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             crate::ui_kit::table_text_edit(ui, &mut v.status, lbl.t("Statut", "Status"));
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             crate::ui_kit::table_text_edit(ui, &mut v.date, "YYYY-MM-DD");
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
                             ui.label(format!("{} ({})", lbl.t("Actifs", "Assets"), v.supporting_asset_ids.len()));
                         });
-                        crate::ui_kit::table_cell(&mut row, selected, |ui| {
-                            if ui.small_button(lbl.t("Détails", "Edit")).clicked() {
-                                sel_idx = idx;
-                            }
-                            if ui.small_button(lbl.t("Suppr.", "Del.")).clicked() {
-                                del = Some(idx);
-                            }
-                        });
+                        if action != crate::ui_kit::RowAction::None {
+                            row_op = Some((idx, action));
+                        }
                     });
                 }
             });
     });
 
-    if let Some(i) = del {
-        app.project.vulnerabilities.remove(i);
-        if sel_idx >= app.project.vulnerabilities.len() {
-            sel_idx = app.project.vulnerabilities.len().saturating_sub(1);
+    if let Some((idx, op)) = row_op {
+        match op {
+            crate::ui_kit::RowAction::Select => sel_idx = idx,
+            crate::ui_kit::RowAction::MoveUp if idx > 0 => {
+                app.project.vulnerabilities.swap(idx, idx - 1);
+                sel_idx = idx - 1;
+            }
+            crate::ui_kit::RowAction::MoveDown if idx + 1 < app.project.vulnerabilities.len() => {
+                app.project.vulnerabilities.swap(idx, idx + 1);
+                sel_idx = idx + 1;
+            }
+            crate::ui_kit::RowAction::Duplicate => {
+                if let Some(orig) = app.project.vulnerabilities.get(idx).cloned() {
+                    let mut dup = orig;
+                    dup.meta.uuid = new_id();
+                    dup.meta.name = format!("{} (copie)", dup.meta.name);
+                    app.project.vulnerabilities.push(dup);
+                    sel_idx = app.project.vulnerabilities.len().saturating_sub(1);
+                }
+            }
+            crate::ui_kit::RowAction::ToggleRetained => {
+                if let Some(v) = app.project.vulnerabilities.get_mut(idx) {
+                    v.meta.retained = !v.meta.retained;
+                }
+            }
+            crate::ui_kit::RowAction::Delete => {
+                app.project.vulnerabilities.remove(idx);
+                if sel_idx >= app.project.vulnerabilities.len() {
+                    sel_idx = app.project.vulnerabilities.len().saturating_sub(1);
+                }
+                ui.data_mut(|d| d.insert_temp(sel_id, sel_idx));
+                return;
+            }
+            _ => {}
         }
-        ui.data_mut(|d| d.insert_temp(sel_id, sel_idx));
-        return;
     }
 
     ui.data_mut(|d| d.insert_temp(sel_id, sel_idx));
