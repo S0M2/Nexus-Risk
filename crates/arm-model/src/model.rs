@@ -67,6 +67,10 @@ pub struct ScaleItem {
     pub severity_level_id: Option<Id>,
     pub differences_required: bool,
     pub justification_required: bool,
+    #[serde(default)]
+    pub applied: bool,
+    #[serde(default)]
+    pub in_rtp: bool,
     pub associated_statuses: Vec<Id>,
     /// Extra fields for DangerQuotationCriterionItem
     pub dependency: Option<String>,
@@ -229,6 +233,8 @@ pub struct BusinessAsset {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SupportingAsset {
     pub meta: NamedItem,
+    #[serde(default)]
+    pub parent_id: Option<Id>,
     pub supporting_asset_type_ids: Vec<Id>,
     pub depositary_ids: Vec<Id>,
     pub elementary_action_ids: Vec<Id>,
@@ -284,6 +290,8 @@ pub struct FearedEvent {
 pub struct SecurityMeasure {
     pub meta: NamedItem,
     pub theme: String,
+    #[serde(default)]
+    pub base_id: Option<Id>,
     pub security_measure_type_id: Option<Id>,
     pub status_id: Option<Id>,
     pub justification: String,
@@ -292,6 +300,18 @@ pub struct SecurityMeasure {
     pub severity_reduction: i32,
     pub likelihood_reduction: i32,
     pub rtp_item_id: Option<Id>,
+}
+
+/// Reference Standard (SecurityMeasuresBase in arm.ecore): e.g., "Guide d'hygiène informatique ANSSI".
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SecurityMeasuresBase {
+    pub meta: NamedItem,
+    pub reference_standard_type_id: Option<Id>,
+    pub status_id: Option<Id>,
+    pub security_measure_status_scale_id: Option<Id>,
+    pub reference_standard_status_scale_id: Option<Id>,
+    pub justification: String,
+    pub measure_ids: Vec<Id>,
 }
 
 // --- Workshop 2: Sources de Risque & Objectifs Visés ---
@@ -613,6 +633,10 @@ pub struct Project {
 
     // Scales
     pub scales: HashMap<ScaleKind, ScaleBase>,
+    /// Additional scale bases when a project defines multiple scales of the same kind
+    /// (e.g., 4 SecurityNeedScales for C/D/I/T or multiple StatusScales).
+    #[serde(default)]
+    pub extra_scales: Vec<ScaleBase>,
 
     // Matrices
     pub relevance_matrix: Vec<RelevanceMatrixEntry>,
@@ -635,7 +659,13 @@ pub struct Project {
     pub feared_events: Vec<FearedEvent>,
     pub security_measure_types: Vec<SimpleCatalogItem>,
     pub security_measures: Vec<SecurityMeasure>,
+    #[serde(default)]
+    pub security_measures_bases: Vec<SecurityMeasuresBase>,
     pub reference_standard_types: Vec<SimpleCatalogItem>,
+    #[serde(default)]
+    pub hypotheses: Vec<SimpleCatalogItem>,
+    #[serde(default)]
+    pub references: Vec<SimpleCatalogItem>,
 
     // Workshop 2
     pub risk_origin_types: Vec<SimpleCatalogItem>,
@@ -659,9 +689,19 @@ pub struct Project {
     pub elementary_action_types: Vec<ElementaryActionType>,
     pub elementary_actions: Vec<ElementaryAction>,
     pub vulnerabilities: Vec<Vulnerability>,
+    #[serde(default)]
+    pub operating_modes: Vec<OperationalScenario>,
 
     // Workshop 5
     pub rtp_items: Vec<RTPItem>,
+
+    // ARM 3.4 Topology & Diagram Passthrough
+    #[serde(default)]
+    pub ecosystem_uuid: Option<Id>,
+    #[serde(default)]
+    pub system_uuid: Option<Id>,
+    #[serde(default)]
+    pub raw_diagram_roots_xml: Vec<String>,
 }
 
 impl Project {
@@ -670,16 +710,131 @@ impl Project {
     }
 
     pub fn scale_mut(&mut self, kind: ScaleKind) -> &mut ScaleBase {
+        let lang = self.language;
         self.scales.entry(kind).or_insert_with(|| ScaleBase {
             uuid: new_id(),
-            name: format!("{kind:?}"),
+            name: Self::default_scale_name(kind, lang == Language::En).to_string(),
             kind: Some(kind),
-            language: self.language,
+            language: lang,
             items: Vec::new(),
         })
     }
 
+    pub fn default_scale_name(kind: ScaleKind, is_en: bool) -> &'static str {
+        match (kind, is_en) {
+            (ScaleKind::ConfidentialityLevel, false) => "Niveau de confidentialité",
+            (ScaleKind::ConfidentialityLevel, true) => "Confidentiality Level",
+            (ScaleKind::SecurityNeed, false) => "Besoin de sécurité",
+            (ScaleKind::SecurityNeed, true) => "Security Need",
+            (ScaleKind::ImpactLevel, false) => "Niveau d'impact",
+            (ScaleKind::ImpactLevel, true) => "Impact Level",
+            (ScaleKind::Severity, false) => "Gravité",
+            (ScaleKind::Severity, true) => "Severity",
+            (ScaleKind::Motivation, _) => "Motivation",
+            (ScaleKind::Resources, false) => "Ressources",
+            (ScaleKind::Resources, true) => "Resources",
+            (ScaleKind::Activity, false) => "Activité",
+            (ScaleKind::Activity, true) => "Activity",
+            (ScaleKind::Relevance, false) => "Pertinence",
+            (ScaleKind::Relevance, true) => "Relevance",
+            (ScaleKind::Exposure, false) => "Exposition",
+            (ScaleKind::Exposure, true) => "Exposure",
+            (ScaleKind::CyberReliability, false) => "Fiabilité cyber",
+            (ScaleKind::CyberReliability, true) => "Cyber Reliability",
+            (ScaleKind::Danger, _) => "Danger",
+            (ScaleKind::DangerQuotationCriteria, false) => "Critères de cotation du danger",
+            (ScaleKind::DangerQuotationCriteria, true) => "Danger Quotation Criteria",
+            (ScaleKind::Likelihood, false) => "Vraisemblance",
+            (ScaleKind::Likelihood, true) => "Likelihood",
+            (ScaleKind::SuccessProbability, false) => "Probabilité de succès",
+            (ScaleKind::SuccessProbability, true) => "Success Probability",
+            (ScaleKind::TechnicalDifficulty, false) => "Difficulté technique",
+            (ScaleKind::TechnicalDifficulty, true) => "Technical Difficulty",
+            (ScaleKind::RiskLevel, false) => "Niveau de risque",
+            (ScaleKind::RiskLevel, true) => "Risk Level",
+            (ScaleKind::TreatmentChoice, false) => "Choix de traitement",
+            (ScaleKind::TreatmentChoice, true) => "Treatment Choice",
+            (ScaleKind::CostComplexity, false) => "Coût / Complexité",
+            (ScaleKind::CostComplexity, true) => "Cost / Complexity",
+            (ScaleKind::DueDate, false) => "Échéance",
+            (ScaleKind::DueDate, true) => "Due Date",
+            (ScaleKind::CheckDate, false) => "Date de contrôle",
+            (ScaleKind::CheckDate, true) => "Check Date",
+            (ScaleKind::Status, false) => "État d'application",
+            (ScaleKind::Status, true) => "Application Status",
+        }
+    }
+
+    pub fn find_scale_by_uuid(&self, uuid: &str) -> Option<&ScaleBase> {
+        self.scales
+            .values()
+            .find(|s| s.uuid == uuid)
+            .or_else(|| self.extra_scales.iter().find(|s| s.uuid == uuid))
+    }
+
+    pub fn all_scales_of_kind(&self, kind: ScaleKind) -> Vec<&ScaleBase> {
+        let mut out = Vec::new();
+        if let Some(primary) = self.scales.get(&kind) {
+            out.push(primary);
+        }
+        for s in &self.extra_scales {
+            if s.kind == Some(kind) {
+                out.push(s);
+            }
+        }
+        out
+    }
+
     pub fn find_scale_item(&self, kind: ScaleKind, id: &str) -> Option<&ScaleItem> {
-        self.scales.get(&kind)?.find(id)
+        if let Some(item) = self.scales.get(&kind).and_then(|s| s.find(id)) {
+            return Some(item);
+        }
+        self.extra_scales
+            .iter()
+            .filter(|s| s.kind == Some(kind))
+            .find_map(|s| s.find(id))
+    }
+
+    pub fn find_any_scale_item(&self, id: &str) -> Option<&ScaleItem> {
+        self.scales
+            .values()
+            .find_map(|s| s.find(id))
+            .or_else(|| self.extra_scales.iter().find_map(|s| s.find(id)))
+    }
+
+    /// Detect ARM 3.4 default 1-item unconfigured placeholder scales (e.g. "Likelihood scale" -> "Likelihood").
+    pub fn is_placeholder_scale(base: &ScaleBase) -> bool {
+        if base.items.len() > 1 {
+            return false;
+        }
+        let n = base.name.to_lowercase();
+        base.items.is_empty()
+            || n.ends_with(" scale")
+            || base.items.first().map(|i| {
+                matches!(
+                    i.meta.name.as_str(),
+                    "Likelihood"
+                        | "Risk level"
+                        | "Danger level"
+                        | "Danger quotation criterion"
+                        | "Confidentiality level"
+                        | "Cost / complexity"
+                        | "Cyber reliability"
+                        | "Exposure"
+                        | "Motivation"
+                        | "Resources"
+                        | "Activity"
+                        | "Relevance"
+                        | "Success probability"
+                        | "Technical difficulty"
+                        | "Due date"
+                        | "Check date"
+                        | "Treatment choice"
+                )
+            }).unwrap_or(false)
+    }
+
+    pub fn has_unconfigured_scales(&self) -> bool {
+        self.scales.values().any(Self::is_placeholder_scale)
     }
 }

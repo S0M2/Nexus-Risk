@@ -170,10 +170,8 @@ fn show_stakeholders(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
         .collect();
 
     let mut row_op: Option<(usize, crate::ui_kit::RowAction)> = None;
-    if !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) {
-        if sel_idx < app.project.stakeholders.len() {
-            row_op = Some((sel_idx, crate::ui_kit::RowAction::Delete));
-        }
+    if crate::ui_kit::delete_key_pressed(ui) && sel_idx < app.project.stakeholders.len() {
+        row_op = Some((sel_idx, crate::ui_kit::RowAction::Delete));
     }
     crate::ui_kit::card(ui, |ui| {
         crate::ui_kit::data_table(ui, "ws3_stakeholders_table")
@@ -349,11 +347,17 @@ fn show_stakeholders(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
 }
 
 fn show_ecosystem_radar(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
-    ui.horizontal(|ui| {
-        ui.label(lbl.t(
-            "Cartographie du niveau de danger de l'écosystème (Anneaux d'exposition, position initiale et résiduelle)",
-            "Ecosystem Danger Mapping (Exposure Rings, Initial & Residual Positions)",
-        ));
+    let filter_key = egui::Id::new("ws3_radar_filter");
+    let sel_key = egui::Id::new("ws3_radar_selected");
+    let mut filter_mode: u8 = ui.ctx().data_mut(|d| d.get_temp::<u8>(filter_key).unwrap_or(0)); // 0=All, 1=Critical, 2=Non-critical
+    let mut selected_st: Option<usize> = ui.ctx().data_mut(|d| d.get_temp::<Option<usize>>(sel_key).unwrap_or(None));
+
+    ui.horizontal_wrapped(|ui| {
+        ui.label(lbl.t("Filtre :", "Filter:"));
+        if ui.selectable_label(filter_mode == 0, lbl.t("Toutes", "All")).clicked() { filter_mode = 0; }
+        if ui.selectable_label(filter_mode == 1, lbl.t("Critiques", "Critical")).clicked() { filter_mode = 1; }
+        if ui.selectable_label(filter_mode == 2, lbl.t("Non critiques", "Non-critical")).clicked() { filter_mode = 2; }
+        ui.separator();
         if ui.small_button(lbl.t("Exporter SVG...", "Export SVG...")).clicked() {
             if let Some(path) = rfd::FileDialog::new().set_file_name("radar_ecosysteme.svg").save_file() {
                 let svg = render_ecosystem_svg(&app.project);
@@ -365,155 +369,184 @@ fn show_ecosystem_radar(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
         }
     });
 
+    let dark = ui.visuals().dark_mode;
+    let canvas_bg = if dark { egui::Color32::from_rgb(22, 26, 34) } else { egui::Color32::from_rgb(248, 250, 252) };
+    let text_col = if dark { egui::Color32::from_rgb(226, 232, 240) } else { egui::Color32::from_rgb(24, 34, 48) };
+    let stroke_col = if dark { egui::Color32::from_rgb(72, 86, 108) } else { egui::Color32::from_rgb(176, 190, 208) };
+
     let (response, painter) = ui.allocate_painter(
-        egui::vec2(ui.available_width().min(660.0), 400.0),
-        egui::Sense::hover(),
+        egui::vec2(ui.available_width().clamp(420.0, 760.0), 440.0),
+        egui::Sense::click(),
     );
     let rect = response.rect;
-    painter.rect_filled(rect, 8.0, egui::Color32::from_rgb(24, 28, 36));
+    painter.rect_filled(rect, 8.0, canvas_bg);
+    painter.rect_stroke(rect, 8.0, egui::Stroke::new(1.0_f32, stroke_col), egui::StrokeKind::Inside);
     let center = rect.center();
     let max_r = rect.width().min(rect.height()) * 0.42;
+    let core_r = max_r * 0.16;
 
-    // Build concentric exposure rings from ScaleKind::Exposure (using circle_diameter if present)
-    let mut exp_items = app
-        .project
-        .scale(ScaleKind::Exposure)
-        .map(|s| s.items.clone())
-        .unwrap_or_default();
-    if exp_items.is_empty() {
-        let fallback = [
-            (1.0_f32, egui::Color32::from_rgba_unmultiplied(220, 50, 60, 40), "4"),
-            (0.75, egui::Color32::from_rgba_unmultiplied(255, 140, 40, 45), "3"),
-            (0.50, egui::Color32::from_rgba_unmultiplied(245, 215, 66, 45), "2"),
-            (0.25, egui::Color32::from_rgba_unmultiplied(0, 200, 120, 55), "1"),
-        ];
-        for (frac, col, name) in fallback {
-            let r = max_r * frac;
-            painter.circle_filled(center, r, col);
-            painter.circle_stroke(center, r, egui::Stroke::new(1.0_f32, egui::Color32::GRAY));
-            painter.text(
-                center - egui::vec2(0.0, r - 10.0),
-                egui::Align2::CENTER_CENTER,
-                name,
-                egui::FontId::proportional(10.0),
-                egui::Color32::LIGHT_GRAY,
-            );
-        }
-    } else {
-        let max_diam = exp_items
-            .iter()
-            .filter_map(|i| i.circle_diameter)
-            .max()
-            .unwrap_or(0) as f32;
-        let max_lvl = exp_items.iter().map(|i| i.level).max().unwrap_or(4).max(1) as f32;
-
-        // Sort descending by radius so outer circles are painted first
-        exp_items.sort_by(|a, b| {
-            let ra = if max_diam > 0.0 {
-                a.circle_diameter.unwrap_or(a.level) as f32 / max_diam
-            } else {
-                a.level as f32 / max_lvl
-            };
-            let rb = if max_diam > 0.0 {
-                b.circle_diameter.unwrap_or(b.level) as f32 / max_diam
-            } else {
-                b.level as f32 / max_lvl
-            };
-            rb.partial_cmp(&ra).unwrap_or(std::cmp::Ordering::Equal)
-        });
-
-        for item in &exp_items {
-            let frac = if max_diam > 0.0 {
-                (item.circle_diameter.unwrap_or(item.level) as f32 / max_diam).clamp(0.15, 1.0)
-            } else {
-                (item.level as f32 / max_lvl).clamp(0.15, 1.0)
-            };
-            let r = max_r * frac;
-            let rgb = item.rgb().unwrap_or([100, 140, 180]);
-            let fill = egui::Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], 42);
-            painter.circle_filled(center, r, fill);
-            painter.circle_stroke(center, r, egui::Stroke::new(1.0_f32, egui::Color32::GRAY));
-            painter.text(
-                center - egui::vec2(0.0, (r - 9.0).max(4.0)),
-                egui::Align2::CENTER_CENTER,
-                &item.meta.name,
-                egui::FontId::proportional(10.0),
-                egui::Color32::LIGHT_GRAY,
-            );
-        }
-    }
-
-    // Center axes
-    painter.line_segment(
-        [
-            center - egui::vec2(max_r, 0.0),
-            center + egui::vec2(max_r, 0.0),
-        ],
-        egui::Stroke::new(0.5_f32, egui::Color32::DARK_GRAY),
-    );
-    painter.line_segment(
-        [
-            center - egui::vec2(0.0, max_r),
-            center + egui::vec2(0.0, max_r),
-        ],
-        egui::Stroke::new(0.5_f32, egui::Color32::DARK_GRAY),
-    );
-
-    let n = app.project.stakeholders.len().max(1);
-    for (i, st) in app.project.stakeholders.iter().enumerate() {
-        let angle = (i as f32) * std::f32::consts::TAU / (n as f32);
-        let dir = egui::vec2(angle.cos(), angle.sin());
-
-        let init_res = arm_calc::compute_danger(&app.project, &st.initial_danger);
-        let init_ratio = init_res
-            .as_ref()
-            .map(|r| (r.threshold / 4.0).clamp(0.15, 1.0) as f32)
-            .unwrap_or(0.5);
-        let init_pos = center + dir * (max_r * init_ratio);
-
-        let res_res = arm_calc::compute_danger(&app.project, &st.residual_danger);
-        if let Some(ref rr) = res_res {
-            let res_ratio = (rr.threshold / 4.0).clamp(0.15, 1.0) as f32;
-            let res_pos = center + dir * (max_r * res_ratio);
-            painter.line_segment(
-                [init_pos, res_pos],
-                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(80, 220, 150)),
-            );
-            painter.circle_filled(res_pos, 6.0, egui::Color32::from_rgb(40, 210, 130));
-            painter.circle_stroke(res_pos, 6.0, egui::Stroke::new(1.0_f32, egui::Color32::WHITE));
-        }
-
-        let col = if st.critical {
-            egui::Color32::from_rgb(255, 90, 90)
-        } else {
-            egui::Color32::from_rgb(90, 180, 255)
-        };
-        painter.circle_filled(init_pos, 7.0, col);
+    // ARM 3.4 Ecosystem Danger Zones: outer = Watch (green), middle = Control (orange), inner = Danger (red, closest to studied system!)
+    let zones = [
+        (1.00_f32, egui::Color32::from_rgba_unmultiplied(46, 180, 110, if dark { 42 } else { 52 }), lbl.t("Zone de veille", "Watch Zone")),
+        (0.68_f32, egui::Color32::from_rgba_unmultiplied(245, 166, 35, if dark { 52 } else { 64 }), lbl.t("Zone de contrôle", "Control Zone")),
+        (0.40_f32, egui::Color32::from_rgba_unmultiplied(229, 57, 53, if dark { 64 } else { 78 }), lbl.t("Zone de danger", "Danger Zone")),
+    ];
+    for (frac, col, zname) in zones {
+        let r = max_r * frac;
+        painter.circle_filled(center, r, col);
+        painter.circle_stroke(center, r, egui::Stroke::new(1.0_f32, stroke_col));
         painter.text(
-            init_pos + egui::vec2(10.0, -6.0),
-            egui::Align2::LEFT_CENTER,
-            &st.meta.name,
-            egui::FontId::proportional(12.0),
-            egui::Color32::WHITE,
+            center - egui::vec2(0.0, r - 11.0),
+            egui::Align2::CENTER_CENTER,
+            zname,
+            egui::FontId::proportional(10.5),
+            text_col,
         );
     }
 
-    ui.horizontal(|ui| {
-        ui.colored_label(
-            egui::Color32::from_rgb(90, 180, 255),
-            lbl.t("Initial (standard)", "Initial (standard)"),
-        );
-        ui.label("|");
-        ui.colored_label(
-            egui::Color32::from_rgb(255, 90, 90),
-            lbl.t("Initial (critique)", "Initial (critical)"),
-        );
-        ui.label("|");
-        ui.colored_label(
-            egui::Color32::from_rgb(40, 210, 130),
-            lbl.t("Position résiduelle", "Residual position"),
-        );
+    // Center "Objet de l'étude" core badge
+    painter.circle_filled(center, core_r, crate::ui_kit::NAVY);
+    painter.circle_stroke(center, core_r, egui::Stroke::new(1.5_f32, egui::Color32::WHITE));
+    painter.text(
+        center,
+        egui::Align2::CENTER_CENTER,
+        lbl.t("Objet\nd'étude", "Studied\nObject"),
+        egui::FontId::proportional(10.0),
+        egui::Color32::WHITE,
+    );
+
+    // Group stakeholders into angular sectors by StakeholderType
+    let mut sector_groups: std::collections::BTreeMap<String, Vec<usize>> = std::collections::BTreeMap::new();
+    for (idx, st) in app.project.stakeholders.iter().enumerate() {
+        if (filter_mode == 1 && !st.critical) || (filter_mode == 2 && st.critical) {
+            continue;
+        }
+        let tname = st
+            .stakeholder_type_id
+            .as_deref()
+            .and_then(|tid| app.project.stakeholder_types.iter().find(|t| t.meta.uuid == tid))
+            .map(|t| t.meta.name.clone())
+            .unwrap_or_else(|| lbl.t("Autres", "Others").to_string());
+        sector_groups.entry(tname).or_default().push(idx);
+    }
+
+    let max_danger_threshold = app
+        .project
+        .scale(ScaleKind::Danger)
+        .and_then(|s| s.items.iter().filter_map(|i| i.threshold).fold(None, |a: Option<f64>, b| Some(a.map_or(b, |x| x.max(b)))))
+        .unwrap_or(16.0)
+        .max(4.0);
+
+    let sector_count = sector_groups.len().max(1);
+    let sector_span = std::f32::consts::TAU / (sector_count as f32);
+    let mut clicked_hit: Option<usize> = None;
+
+    for (s_idx, (sector_name, indices)) in sector_groups.iter().enumerate() {
+        let a0 = (s_idx as f32) * sector_span - std::f32::consts::FRAC_PI_2;
+        let a_mid = a0 + sector_span * 0.5;
+        // Sector divider line
+        if sector_count > 1 {
+            painter.line_segment(
+                [center + egui::vec2(a0.cos(), a0.sin()) * core_r, center + egui::vec2(a0.cos(), a0.sin()) * max_r],
+                egui::Stroke::new(1.0_f32, stroke_col),
+            );
+        }
+        // Perimeter sector label
+        let lbl_pos = center + egui::vec2(a_mid.cos(), a_mid.sin()) * (max_r + 16.0);
+        painter.text(lbl_pos, egui::Align2::CENTER_CENTER, sector_name, egui::FontId::proportional(11.0), text_col);
+
+        let m = indices.len().max(1);
+        for (k, &st_idx) in indices.iter().enumerate() {
+            let st = &app.project.stakeholders[st_idx];
+            let frac_a = (k as f32 + 0.5) / (m as f32);
+            let angle = a0 + sector_span * (0.15 + 0.70 * frac_a);
+            let dir = egui::vec2(angle.cos(), angle.sin());
+
+            let init_res = arm_calc::compute_danger(&app.project, &st.initial_danger);
+            let init_norm = init_res
+                .as_ref()
+                .map(|r| (r.threshold / max_danger_threshold).clamp(0.0, 1.0) as f32)
+                .unwrap_or(0.5);
+            // Higher danger => closer to center (ARM 3.4 convention)
+            let init_r = core_r + 14.0 + (1.0 - init_norm) * (max_r - core_r - 22.0);
+            let init_pos = center + dir * init_r;
+
+            let res_res = arm_calc::compute_danger(&app.project, &st.residual_danger);
+            if let Some(ref rr) = res_res {
+                let res_norm = (rr.threshold / max_danger_threshold).clamp(0.0, 1.0) as f32;
+                let res_r = core_r + 14.0 + (1.0 - res_norm) * (max_r - core_r - 22.0);
+                let res_pos = center + dir * res_r;
+                if (res_pos - init_pos).length() > 3.0 {
+                    painter.line_segment([init_pos, res_pos], egui::Stroke::new(2.0_f32, egui::Color32::from_rgb(34, 197, 94)));
+                }
+                painter.circle_filled(res_pos, 6.0, egui::Color32::from_rgb(34, 197, 94));
+                painter.circle_stroke(res_pos, 6.0, egui::Stroke::new(1.2_f32, egui::Color32::WHITE));
+            }
+
+            let is_sel = selected_st == Some(st_idx);
+            let col = if st.critical {
+                egui::Color32::from_rgb(229, 57, 53)
+            } else {
+                egui::Color32::from_rgb(37, 99, 235)
+            };
+            painter.circle_filled(init_pos, if is_sel { 9.5 } else { 7.5 }, col);
+            painter.circle_stroke(
+                init_pos,
+                if is_sel { 9.5 } else { 7.5 },
+                egui::Stroke::new(if is_sel { 2.2_f32 } else { 1.2_f32 }, egui::Color32::WHITE),
+            );
+            let tag = if !st.meta.short_name.is_empty() { &st.meta.short_name } else { &st.meta.name };
+            painter.text(
+                init_pos + egui::vec2(10.0, -7.0),
+                egui::Align2::LEFT_CENTER,
+                tag,
+                egui::FontId::proportional(11.5),
+                text_col,
+            );
+
+            if response.clicked() {
+                if let Some(ptr) = response.interact_pointer_pos() {
+                    if ptr.distance(init_pos) <= 14.0 {
+                        clicked_hit = Some(st_idx);
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(hit) = clicked_hit {
+        selected_st = Some(hit);
+    }
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(filter_key, filter_mode);
+        d.insert_temp(sel_key, selected_st);
     });
+
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(egui::Color32::from_rgb(37, 99, 235), lbl.t("● Initial (standard)", "● Initial (standard)"));
+        ui.label("|");
+        ui.colored_label(egui::Color32::from_rgb(229, 57, 53), lbl.t("● Initial (critique)", "● Initial (critical)"));
+        ui.label("|");
+        ui.colored_label(egui::Color32::from_rgb(34, 197, 94), lbl.t("● Résiduel (après mesures)", "● Residual (after measures)"));
+        ui.label(egui::RichText::new(lbl.t("— Cliquez un point pour inspecter", "— Click a point to inspect")).weak().small());
+    });
+
+    if let Some(st_idx) = selected_st {
+        if let Some(st) = app.project.stakeholders.get_mut(st_idx) {
+            ui.add_space(4.0);
+            crate::ui_kit::card(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(&st.meta.name);
+                    ui.checkbox(&mut st.critical, lbl.t("Partie prenante critique", "Critical Stakeholder"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut st.justification)
+                            .desired_width(300.0)
+                            .hint_text(lbl.t("Justification...", "Justification...")),
+                    );
+                });
+            });
+        }
+    }
 }
 
 fn ss_node_kind_label(kind: SSNodeKind, lbl: &Labels) -> &'static str {

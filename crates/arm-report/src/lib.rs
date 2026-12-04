@@ -15,15 +15,22 @@ pub enum ReportError {
     Zip(#[from] zip::result::ZipError),
 }
 
+fn project_type_display(pt: ProjectType) -> &'static str {
+    match pt {
+        ProjectType::EbiosRm => "EBIOS RM",
+        ProjectType::Iso27005 => "ISO 27005",
+    }
+}
+
 pub fn generate_markdown(project: &Project) -> String {
     let is_en = project.language == Language::En;
     let mut md = String::new();
     md.push_str(&format!("# {} ({})\n\n", project.name, project.short_name));
     md.push_str(&format!(
-        "- **{}**: {:?}\n- **{}**: {}\n- **{}**: {}\n\n",
+        "- **{}**: {}\n- **{}**: {}\n- **{}**: {}\n\n",
         if is_en { "Method" } else { "Méthode" },
-        project.project_type,
-        if is_en { "Date" } else { "Date" },
+        project_type_display(project.project_type),
+        "Date",
         project.date,
         if is_en { "Studied Object" } else { "Objet de l'étude" },
         project.studied_object
@@ -150,7 +157,7 @@ pub fn export_html(project: &Project, path: &Path) -> Result<(), ReportError> {
 </html>"#,
         title = project.name,
         date = project.date,
-        ptype = project.project_type,
+        ptype = project_type_display(project.project_type),
         rows = rows,
         md = md.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
     );

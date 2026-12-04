@@ -100,7 +100,9 @@ pub fn show_modal(app: &mut ArmApp, ctx: &egui::Context) {
                 ] {
                     let active = app.wizard.step == s;
                     let text = if active {
-                        egui::RichText::new(label).strong().color(egui::Color32::from_rgb(18, 56, 92))
+                        egui::RichText::new(label)
+                            .strong()
+                            .color(crate::ui_kit::adaptive_title_color(ui.visuals().dark_mode))
                     } else {
                         egui::RichText::new(label).weak()
                     };
@@ -124,7 +126,7 @@ pub fn show_modal(app: &mut ArmApp, ctx: &egui::Context) {
 
                         ui.label(lbl.t("Profil / Méthode :", "Profile / Method:"));
                         egui::ComboBox::from_id_salt("wiz_prof_cb")
-                            .selected_text(format!("{:?}", app.wizard.profile))
+                            .selected_text(lbl.profile_label(app.wizard.profile))
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(&mut app.wizard.profile, ProjectProfile::EbiosRmFr, "EBIOS RM (FR)");
                                 ui.selectable_value(&mut app.wizard.profile, ProjectProfile::EbiosRmEn, "EBIOS RM (EN)");
@@ -135,7 +137,7 @@ pub fn show_modal(app: &mut ArmApp, ctx: &egui::Context) {
 
                         ui.label(lbl.t("Calcul de vraisemblance :", "Likelihood Calculation:"));
                         egui::ComboBox::from_id_salt("wiz_calc_cb")
-                            .selected_text(format!("{:?}", app.wizard.likelihood_method))
+                            .selected_text(lbl.calc_method_label(app.wizard.likelihood_method))
                             .show_ui(ui, |ui| {
                                 for m in [
                                     CalculationMethod::Standard,
@@ -144,7 +146,11 @@ pub fn show_modal(app: &mut ArmApp, ctx: &egui::Context) {
                                     CalculationMethod::Advanced,
                                     CalculationMethod::Express,
                                 ] {
-                                    ui.selectable_value(&mut app.wizard.likelihood_method, m, format!("{m:?}"));
+                                    ui.selectable_value(
+                                        &mut app.wizard.likelihood_method,
+                                        m,
+                                        lbl.calc_method_label(m),
+                                    );
                                 }
                             });
                         ui.end_row();

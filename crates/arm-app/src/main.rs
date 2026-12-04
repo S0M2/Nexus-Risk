@@ -5,7 +5,7 @@ mod views;
 
 use app::ArmApp;
 use clap::{Parser, Subcommand};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
 #[command(name = "nexus-risk", version = "3.4.0", about = "Nexus Risk — EBIOS RM & ISO 27005 Risk Management")]
@@ -43,7 +43,7 @@ enum Commands {
     },
 }
 
-fn load_any_project(path: &PathBuf) -> Result<arm_model::Project, Box<dyn std::error::Error>> {
+fn load_any_project(path: &Path) -> Result<arm_model::Project, Box<dyn std::error::Error>> {
     if path.extension().and_then(|e| e.to_str()) == Some("arm") {
         Ok(arm_xmi::load_project_xmi(path)?)
     } else {

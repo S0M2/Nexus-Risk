@@ -832,6 +832,7 @@ fn show_operational(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
             is_panning = false;
         }
         if response.clicked() {
+            let shift_held = ui.input(|i| i.modifiers.shift);
             let mut hit = false;
             for node in rs.operational_scenario.nodes.iter().rev() {
                 let nrect = egui::Rect::from_min_size(
@@ -841,6 +842,7 @@ fn show_operational(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                 if nrect.contains(world_ptr) {
                     hit = true;
                     selected_node_uuid = Some(node.uuid.clone());
+                    // Only create links on Shift+Click or when explicitly in linking mode (normal click selects only!)
                     if let Some(from) = app.linking_from_uuid.take() {
                         if from != node.uuid {
                             rs.operational_scenario.links.push(OSLink {
@@ -850,7 +852,7 @@ fn show_operational(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                                 target_node_id: node.uuid.clone(),
                             });
                         }
-                    } else {
+                    } else if shift_held {
                         app.linking_from_uuid = Some(node.uuid.clone());
                     }
                     break;
@@ -1370,7 +1372,7 @@ fn show_risk_matrix(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                     );
                     let btn = egui::Button::new(
                         egui::RichText::new(text)
-                            .color(egui::Color32::BLACK)
+                            .color(crate::ui_kit::contrast_text_color(bg))
                             .strong(),
                     )
                     .fill(bg)
@@ -1625,10 +1627,8 @@ fn show_vulnerabilities(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
         sel_idx = app.project.vulnerabilities.len().saturating_sub(1);
     }
     let mut row_op: Option<(usize, crate::ui_kit::RowAction)> = None;
-    if !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) {
-        if sel_idx < app.project.vulnerabilities.len() {
-            row_op = Some((sel_idx, crate::ui_kit::RowAction::Delete));
-        }
+    if crate::ui_kit::delete_key_pressed(ui) && sel_idx < app.project.vulnerabilities.len() {
+        row_op = Some((sel_idx, crate::ui_kit::RowAction::Delete));
     }
 
     crate::ui_kit::card(ui, |ui| {

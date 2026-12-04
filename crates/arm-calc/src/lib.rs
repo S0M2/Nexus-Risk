@@ -249,8 +249,46 @@ pub fn compute_operational_scenario_likelihood(project: &Project, os: &Operation
         return None;
     }
 
+    if project.likelihood_calculation_method == CalculationMethod::Express {
+        // ARM 3.4 Express mode: likelihood is strictly manual, never auto-overwritten.
+        return None;
+    }
+
+    let node_reduced_level = |n: &OSNode| -> Option<i32> {
+        let base_lvl = n
+            .likelihood_id
+            .as_deref()
+            .and_then(|id| lik_scale.find(id))
+            .map(|i| i.level)?;
+        let reductions: Vec<i32> = n
+            .security_measures_to_apply
+            .iter()
+            .filter_map(|mid| project.security_measures.iter().find(|m| &m.meta.uuid == mid))
+            .map(|m| m.likelihood_reduction.clamp(0, 100))
+            .filter(|&r| r > 0)
+            .collect();
+        if reductions.is_empty() {
+            return Some(base_lvl);
+        }
+        match project.likelihood_calculation_method {
+            CalculationMethod::StandardMultiplicative => {
+                let factor: f64 = reductions.iter().map(|&r| 1.0 - (r as f64 / 100.0)).product();
+                Some(((base_lvl as f64) * factor).ceil().clamp(1.0, max_level as f64) as i32)
+            }
+            CalculationMethod::StandardAdditive => {
+                let sum_pct: f64 = reductions.iter().map(|&r| r as f64 / 100.0).sum();
+                let factor = (1.0 - sum_pct).max(0.0);
+                Some(((base_lvl as f64) * factor).ceil().clamp(1.0, max_level as f64) as i32)
+            }
+            _ => Some(base_lvl),
+        }
+    };
+
     let target_level = match project.likelihood_calculation_method {
-        CalculationMethod::Standard | CalculationMethod::Express => {
+        CalculationMethod::Express => return None,
+        CalculationMethod::Standard
+        | CalculationMethod::StandardMultiplicative
+        | CalculationMethod::StandardAdditive => {
             if has_gates_or_links {
                 // Evaluate sink nodes (nodes with no outgoing links) and take max across parallel attack branches
                 let sinks: Vec<&OSNode> = os
@@ -268,7 +306,13 @@ pub fn compute_operational_scenario_likelihood(project: &Project, os: &Operation
                 sink_vals
                     .into_iter()
                     .max()
-                    .unwrap_or_else(|| *node_levels.iter().min().unwrap_or(&1))
+                    .unwrap_or_else(|| {
+                        os.nodes
+                            .iter()
+                            .filter_map(node_reduced_level)
+                            .min()
+                            .unwrap_or(1)
+                    })
             } else if !os.paths.is_empty() {
                 // Max across paths' retained/proposed likelihoods
                 let path_max = os
@@ -282,34 +326,24 @@ pub fn compute_operational_scenario_likelihood(project: &Project, os: &Operation
                             .map(|i| i.level)
                     })
                     .max();
-                path_max.unwrap_or_else(|| *node_levels.iter().min().unwrap_or(&1))
+                path_max.unwrap_or_else(|| {
+                    os.nodes
+                        .iter()
+                        .filter_map(node_reduced_level)
+                        .min()
+                        .unwrap_or(1)
+                })
             } else {
-                // Sequential attack steps: weakest link (minimum)
-                *node_levels.iter().min().unwrap_or(&1)
-            }
-        }
-        CalculationMethod::StandardMultiplicative => {
-            if node_levels.is_empty() {
-                1
-            } else {
-                let prod: f64 = node_levels
+                // Sequential attack steps: weakest link (minimum) after measure reduction
+                os.nodes
                     .iter()
-                    .map(|&l| (l as f64) / (max_level as f64))
-                    .product();
-                (prod * (max_level as f64)).round().clamp(1.0, max_level as f64) as i32
-            }
-        }
-        CalculationMethod::StandardAdditive => {
-            if node_levels.is_empty() {
-                1
-            } else {
-                let sum: i32 = node_levels.iter().sum();
-                let avg = (sum as f64) / (node_levels.len() as f64);
-                avg.round().clamp(1.0, max_level as f64) as i32
+                    .filter_map(node_reduced_level)
+                    .min()
+                    .unwrap_or(1)
             }
         }
         CalculationMethod::Advanced => {
-            // Check AdvancedLikelihoodMatrix on paths first
+            // Check AdvancedLikelihoodMatrix on paths first; fallback to (min SP, max TD) across ElementaryAction nodes
             let path_lvl = os.paths.iter().filter_map(|p| {
                 let sp = p.success_probability_id.as_deref()?;
                 let td = p.technical_difficulty_id.as_deref()?;
@@ -320,7 +354,46 @@ pub fn compute_operational_scenario_likelihood(project: &Project, os: &Operation
                     .and_then(|e| lik_scale.find(&e.likelihood_id))
                     .map(|i| i.level)
             }).max();
-            path_lvl.unwrap_or_else(|| *node_levels.iter().min().unwrap_or(&1))
+
+            if let Some(lvl) = path_lvl {
+                lvl
+            } else {
+                let sp_scale = project.scale(ScaleKind::SuccessProbability);
+                let td_scale = project.scale(ScaleKind::TechnicalDifficulty);
+                let mut min_sp: Option<(i32, &str)> = None;
+                let mut max_td: Option<(i32, &str)> = None;
+                for n in &os.nodes {
+                    if let Some(ea_id) = n.element_id.as_deref() {
+                        if let Some(ea) = project.elementary_actions.iter().find(|a| a.meta.uuid == ea_id) {
+                            if let (Some(sc), Some(sp_id)) = (sp_scale, ea.success_probability_id.as_deref()) {
+                                if let Some(item) = sc.find(sp_id) {
+                                    if min_sp.map(|(l, _)| item.level < l).unwrap_or(true) {
+                                        min_sp = Some((item.level, item.meta.uuid.as_str()));
+                                    }
+                                }
+                            }
+                            if let (Some(tc), Some(td_id)) = (td_scale, ea.technical_difficulty_id.as_deref()) {
+                                if let Some(item) = tc.find(td_id) {
+                                    if max_td.map(|(l, _)| item.level > l).unwrap_or(true) {
+                                        max_td = Some((item.level, item.meta.uuid.as_str()));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if let (Some((_, sp_id)), Some((_, td_id))) = (min_sp, max_td) {
+                    project
+                        .advanced_likelihood_matrix
+                        .iter()
+                        .find(|e| e.success_probability_id == sp_id && e.technical_difficulty_id == td_id)
+                        .and_then(|e| lik_scale.find(&e.likelihood_id))
+                        .map(|i| i.level)
+                        .unwrap_or_else(|| *node_levels.iter().min().unwrap_or(&1))
+                } else {
+                    *node_levels.iter().min().unwrap_or(&1)
+                }
+            }
         }
     };
 
@@ -347,12 +420,33 @@ pub fn compute_residual_risk(
     initial_likelihood_id: Option<&str>,
     measure_ids: &[Id],
 ) -> (Option<Id>, Option<Id>, Option<Id>) {
-    let mut sev_red = 0i32;
-    let mut lik_red = 0i32;
+    let apply_reduction = |cur: i32, min_lvl: i32, reds: &[i32]| -> i32 {
+        let mut level = cur as f64;
+        for &r in reds {
+            if r <= 0 {
+                continue;
+            }
+            if r <= 5 {
+                // Discrete level reduction (e.g. 1 = -1 level)
+                level -= r as f64;
+            } else {
+                // Percentage reduction (ARM 3.4: 10..=100%)
+                level *= (1.0 - (r.min(100) as f64 / 100.0)).max(0.0);
+            }
+        }
+        (level.ceil() as i32).max(min_lvl)
+    };
+
+    let mut sev_reds = Vec::new();
+    let mut lik_reds = Vec::new();
     for mid in measure_ids {
         if let Some(m) = project.security_measures.iter().find(|m| &m.meta.uuid == mid) {
-            sev_red += m.severity_reduction;
-            lik_red += m.likelihood_reduction;
+            if m.severity_reduction > 0 {
+                sev_reds.push(m.severity_reduction);
+            }
+            if m.likelihood_reduction > 0 {
+                lik_reds.push(m.likelihood_reduction);
+            }
         }
     }
 
@@ -360,7 +454,7 @@ pub fn compute_residual_risk(
         let scale = project.scale(ScaleKind::Severity)?;
         let cur = scale.find(sid)?.level;
         let min_lvl = scale.items.iter().map(|i| i.level).min().unwrap_or(1);
-        let new_lvl = (cur - sev_red).max(min_lvl);
+        let new_lvl = apply_reduction(cur, min_lvl, &sev_reds);
         scale.find_by_level(new_lvl).map(|i| i.meta.uuid.clone())
     });
 
@@ -368,7 +462,7 @@ pub fn compute_residual_risk(
         let scale = project.scale(ScaleKind::Likelihood)?;
         let cur = scale.find(lid)?.level;
         let min_lvl = scale.items.iter().map(|i| i.level).min().unwrap_or(1);
-        let new_lvl = (cur - lik_red).max(min_lvl);
+        let new_lvl = apply_reduction(cur, min_lvl, &lik_reds);
         scale.find_by_level(new_lvl).map(|i| i.meta.uuid.clone())
     });
 
@@ -425,11 +519,17 @@ pub fn sync_project_links(project: &mut Project) {
         }
     }
 
-    // 4. W3: Auto-create StrategicScenario for retained ROTO pairs and auto-seed its graph
+    // 4. W3: Auto-create StrategicScenario ONLY for retained & configured ROTO pairs
+    // (avoid polluting real ARM files like Dino-Secure.arm that have an empty placeholder RO/TO01)
     let retained_rotos: Vec<(Id, String, Option<Id>, Option<Id>, Vec<Id>)> = project
         .roto_pairs
         .iter()
-        .filter(|r| r.meta.retained)
+        .filter(|r| {
+            r.meta.retained
+                && (!r.meta.name.trim().is_empty()
+                    || r.risk_origin_id.is_some()
+                    || r.target_objective_id.is_some())
+        })
         .map(|r| {
             (
                 r.meta.uuid.clone(),
@@ -567,12 +667,24 @@ pub fn sync_project_links(project: &mut Project) {
         }
     }
 
-    // 7. W5: Residual risk calculation from RTPItems
-    let rtp_snapshot: Vec<(Vec<Id>, Option<Id>)> = project
+    // 7. W5: Residual risk calculation from RTPItems (both overall "default" and per DueDateScale milestone)
+    let due_dates: Vec<(Id, i32)> = project
+        .scale(ScaleKind::DueDate)
+        .map(|s| s.items.iter().map(|i| (i.meta.uuid.clone(), i.level)).collect())
+        .unwrap_or_default();
+    let due_level = |did: Option<&str>| -> i32 {
+        did.and_then(|id| due_dates.iter().find(|(u, _)| u == id).map(|(_, l)| *l))
+            .unwrap_or(i32::MAX)
+    };
+
+    let rtp_snapshot: Vec<(Vec<Id>, Option<Id>, i32)> = project
         .rtp_items
         .iter()
         .filter(|r| r.meta.retained)
-        .map(|r| (r.risk_scenario_ids.clone(), r.security_measure_id.clone()))
+        .map(|r| {
+            let eff_due = r.corrected_due_date_id.as_deref().or(r.due_date_id.as_deref());
+            (r.risk_scenario_ids.clone(), r.security_measure_id.clone(), due_level(eff_due))
+        })
         .collect();
 
     for ss_idx in 0..project.strategic_scenarios.len() {
@@ -581,8 +693,8 @@ pub fn sync_project_links(project: &mut Project) {
             let rs_id = project.strategic_scenarios[ss_idx].risk_scenarios[r_i].meta.uuid.clone();
             let measure_ids: Vec<Id> = rtp_snapshot
                 .iter()
-                .filter(|(rs_ids, _)| rs_ids.is_empty() || rs_ids.contains(&rs_id))
-                .filter_map(|(_, sm_id)| sm_id.clone())
+                .filter(|(rs_ids, _, _)| rs_ids.contains(&rs_id))
+                .filter_map(|(_, sm_id, _)| sm_id.clone())
                 .collect();
 
             if !measure_ids.is_empty() {
@@ -590,6 +702,11 @@ pub fn sync_project_links(project: &mut Project) {
                 let init_s = rs_ro.retained_severity_id.clone().or_else(|| rs_ro.proposed_severity_id.clone());
                 let init_l = rs_ro.operational_scenario.retained_likelihood_id.clone().or_else(|| rs_ro.operational_scenario.proposed_likelihood_id.clone());
                 let (res_s, res_l, res_rl) = compute_residual_risk(project, init_s.as_deref(), init_l.as_deref(), &measure_ids);
+                let existing_desc = project.strategic_scenarios[ss_idx].risk_scenarios[r_i]
+                    .residual_evaluations
+                    .get("default")
+                    .map(|e| (e.description.clone(), e.residual_risk_management.clone()))
+                    .unwrap_or_default();
                 project.strategic_scenarios[ss_idx].risk_scenarios[r_i]
                     .residual_evaluations
                     .insert(
@@ -600,9 +717,47 @@ pub fn sync_project_links(project: &mut Project) {
                             residual_severity_id: res_s,
                             residual_likelihood_id: res_l,
                             residual_risk_level_id: res_rl,
+                            description: existing_desc.0,
+                            residual_risk_management: existing_desc.1,
                             ..Default::default()
                         },
                     );
+
+                // Cumulative per-DueDate milestone evaluations
+                for (dd_id, dd_lvl) in &due_dates {
+                    let milestone_measures: Vec<Id> = rtp_snapshot
+                        .iter()
+                        .filter(|(rs_ids, _, lvl)| rs_ids.contains(&rs_id) && *lvl <= *dd_lvl)
+                        .filter_map(|(_, sm_id, _)| sm_id.clone())
+                        .collect();
+                    let (ms_s, ms_l, ms_rl) = compute_residual_risk(
+                        project,
+                        init_s.as_deref(),
+                        init_l.as_deref(),
+                        &milestone_measures,
+                    );
+                    let prev_m = project.strategic_scenarios[ss_idx].risk_scenarios[r_i]
+                        .residual_evaluations
+                        .get(dd_id)
+                        .map(|e| (e.description.clone(), e.residual_risk_management.clone()))
+                        .unwrap_or_default();
+                    project.strategic_scenarios[ss_idx].risk_scenarios[r_i]
+                        .residual_evaluations
+                        .insert(
+                            dd_id.clone(),
+                            ResidualRiskEvaluation {
+                                uuid: dd_id.clone(),
+                                due_date_id: Some(dd_id.clone()),
+                                security_measure_ids: milestone_measures,
+                                residual_severity_id: ms_s,
+                                residual_likelihood_id: ms_l,
+                                residual_risk_level_id: ms_rl,
+                                description: prev_m.0,
+                                residual_risk_management: prev_m.1,
+                                ..Default::default()
+                            },
+                        );
+                }
             }
         }
     }
@@ -696,5 +851,52 @@ mod tests {
         os_and.nodes[2].kind = OSNodeKind::AndGroup;
         let res_and = compute_operational_scenario_likelihood(&p, &os_and).unwrap();
         assert_eq!(p.find_scale_item(ScaleKind::Likelihood, &res_and).unwrap().level, 1);
+    }
+
+    #[test]
+    fn test_calculation_methods_express_mult_add_and_empty_roto() {
+        let mut p = defaults::new_project("Methods", ProjectProfile::EbiosRmFr);
+        let lik4 = p.scale(ScaleKind::Likelihood).unwrap().find_by_level(4).unwrap().meta.uuid.clone();
+
+        // Empty placeholder ROTO should NOT create fake StrategicScenarios
+        p.roto_pairs.push(RiskOriginWithTargetObjective {
+            meta: NamedItem::new("").with_short("RO/TO01"),
+            ..Default::default()
+        });
+        sync_project_links(&mut p);
+        assert!(p.strategic_scenarios.is_empty());
+
+        // Express mode leaves likelihood manual (returns None)
+        p.likelihood_calculation_method = CalculationMethod::Express;
+        let os = OperationalScenario {
+            meta: NamedItem::new("OS"),
+            nodes: vec![OSNode {
+                uuid: "n1".into(),
+                kind: OSNodeKind::ElementaryAction,
+                likelihood_id: Some(lik4.clone()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(compute_operational_scenario_likelihood(&p, &os).is_none());
+
+        // Multiplicative & Additive with 50% reduction security measure on node
+        let m = SecurityMeasure {
+            meta: NamedItem::new("MFA"),
+            likelihood_reduction: 50,
+            ..Default::default()
+        };
+        let mid = m.meta.uuid.clone();
+        p.security_measures.push(m);
+        let mut os_m = os.clone();
+        os_m.nodes[0].security_measures_to_apply.push(mid);
+
+        p.likelihood_calculation_method = CalculationMethod::StandardMultiplicative;
+        let res_mult = compute_operational_scenario_likelihood(&p, &os_m).unwrap();
+        assert_eq!(p.find_scale_item(ScaleKind::Likelihood, &res_mult).unwrap().level, 2);
+
+        p.likelihood_calculation_method = CalculationMethod::StandardAdditive;
+        let res_add = compute_operational_scenario_likelihood(&p, &os_m).unwrap();
+        assert_eq!(p.find_scale_item(ScaleKind::Likelihood, &res_add).unwrap().level, 2);
     }
 }

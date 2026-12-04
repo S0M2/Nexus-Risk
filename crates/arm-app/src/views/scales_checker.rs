@@ -131,7 +131,58 @@ fn scale_kind_label(kind: ScaleKind, lbl: &Labels) -> &'static str {
 
 pub fn show_scales(app: &mut ArmApp, ui: &mut egui::Ui) {
     let lbl = Labels::new(app.project.language, app.project.project_type);
-    crate::ui_kit::section_bar(ui, lbl.t("Échelles & Matrices de cotation", "Scales & Rating Matrices"), |_ui| {});
+    crate::ui_kit::section_bar(ui, lbl.t("Échelles & Matrices de cotation", "Scales & Rating Matrices"), |ui| {
+        if app.project.has_unconfigured_scales()
+            && ui
+                .button(
+                    egui::RichText::new(lbl.t(
+                        "Initialiser les échelles & matrices EBIOS RM (ANSSI)",
+                        "Initialize EBIOS RM Scales & Matrices",
+                    ))
+                    .color(egui::Color32::WHITE)
+                    .strong(),
+                )
+                .clicked()
+        {
+            app.push_undo();
+            let n = arm_model::defaults::initialize_unconfigured_scales_and_matrices(&mut app.project);
+            app.refresh_checks();
+            app.status_msg = format!("{n} échelles EBIOS RM initialisées");
+        }
+    });
+
+    if app.project.has_unconfigured_scales() {
+        egui::Frame::new()
+            .fill(if ui.visuals().dark_mode {
+                egui::Color32::from_rgb(56, 44, 20)
+            } else {
+                egui::Color32::from_rgb(255, 248, 225)
+            })
+            .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(217, 155, 38)))
+            .corner_radius(4.0)
+            .inner_margin(egui::Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(lbl.t(
+                        "Certaines échelles de ce projet .arm sont encore à l'état par défaut (1 niveau en anglais, ex. Likelihood / Risk level).",
+                        "Some scales in this .arm project are still unconfigured 1-item placeholders.",
+                    ));
+                    if ui
+                        .button(lbl.t(
+                            "Initialiser avec le référentiel EBIOS RM (ANSSI)",
+                            "Initialize with EBIOS RM Standard",
+                        ))
+                        .clicked()
+                    {
+                        app.push_undo();
+                        let n = arm_model::defaults::initialize_unconfigured_scales_and_matrices(&mut app.project);
+                        app.refresh_checks();
+                        app.status_msg = format!("{n} échelles EBIOS RM initialisées");
+                    }
+                });
+            });
+        ui.add_space(6.0);
+    }
 
     crate::ui_kit::card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
@@ -167,8 +218,17 @@ pub fn show_scales(app: &mut ArmApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
 
     if let Some(scale) = app.project.scales.get_mut(&app.selected_scale) {
+        let heading_lbl = if arm_model::Project::is_placeholder_scale(scale) {
+            format!(
+                "{} ({})",
+                scale_kind_label(app.selected_scale, &lbl),
+                lbl.t("non configurée", "unconfigured")
+            )
+        } else {
+            scale.name.clone()
+        };
         ui.horizontal(|ui| {
-            ui.heading(&scale.name);
+            ui.heading(heading_lbl);
             if ui.button(lbl.t("+ Ajouter un niveau", "+ Add Level")).clicked() {
                 let next_lvl = scale.items.iter().map(|i| i.level).max().unwrap_or(0) + 1;
                 scale.items.push(

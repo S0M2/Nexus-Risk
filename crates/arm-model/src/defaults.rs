@@ -55,10 +55,10 @@ fn populate_default_scales(p: &mut Project, is_en: bool) {
             if is_en { "Confidentiality Level" } else { "Niveau de confidentialité" },
             lang,
             vec![
-                ScaleItem::new(if is_en { "C0 - Public" } else { "C0 - Public" }, 1).with_color("0,159,143"),
+                ScaleItem::new("C0 - Public", 1).with_color("0,159,143"),
                 ScaleItem::new(if is_en { "C1 - Internal" } else { "C1 - Interne" }, 2).with_color("246,235,69"),
                 ScaleItem::new(if is_en { "C2 - Restricted" } else { "C2 - Diffusion restreinte" }, 3).with_color("255,154,53"),
-                ScaleItem::new(if is_en { "C3 - Secret" } else { "C3 - Secret" }, 4).with_color("231,60,80"),
+                ScaleItem::new("C3 - Secret", 4).with_color("231,60,80"),
             ],
         ),
     );
@@ -136,7 +136,7 @@ fn populate_default_scales(p: &mut Project, is_en: bool) {
         ScaleKind::Motivation,
         make_scale(
             ScaleKind::Motivation,
-            if is_en { "Motivation" } else { "Motivation" },
+            "Motivation",
             lang,
             vec![
                 ScaleItem::new(if is_en { "Low (+)" } else { "Faible (+)" }, 1),
@@ -491,4 +491,170 @@ fn populate_default_catalogs(p: &mut Project, is_en: bool) {
         progress.insert(w, 0);
     }
     p.workshop_progress = progress;
+}
+
+/// Rebuild any matrix whose entries are empty or reference UUIDs no longer present in `p.scales`.
+pub fn rebuild_missing_matrices(p: &mut Project) {
+    let has_valid_rel = !p.relevance_matrix.is_empty()
+        && p.relevance_matrix.iter().any(|e| {
+            p.find_scale_item(ScaleKind::Motivation, &e.motivation_id).is_some()
+                && p.find_scale_item(ScaleKind::Resources, &e.resources_id).is_some()
+                && p.find_scale_item(ScaleKind::Relevance, &e.relevance_id).is_some()
+        });
+    if !has_valid_rel {
+        p.relevance_matrix.clear();
+        if let (Some(mot), Some(res), Some(rel)) = (
+            p.scales.get(&ScaleKind::Motivation),
+            p.scales.get(&ScaleKind::Resources),
+            p.scales.get(&ScaleKind::Relevance),
+        ) {
+            if !rel.items.is_empty() {
+                for (mi, m) in mot.items.iter().enumerate() {
+                    for (ri, r) in res.items.iter().enumerate() {
+                        let frac = ((mi + ri) as f64)
+                            / ((mot.items.len() + res.items.len()).saturating_sub(2).max(1) as f64);
+                        let target_idx = ((frac * (rel.items.len().saturating_sub(1) as f64)).round() as usize)
+                            .min(rel.items.len() - 1);
+                        p.relevance_matrix.push(RelevanceMatrixEntry {
+                            motivation_id: m.meta.uuid.clone(),
+                            resources_id: r.meta.uuid.clone(),
+                            relevance_id: rel.items[target_idx].meta.uuid.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    let has_valid_rwa = !p.relevance_with_activity_matrix.is_empty()
+        && p.relevance_with_activity_matrix.iter().any(|e| {
+            p.find_scale_item(ScaleKind::Relevance, &e.relevance_id).is_some()
+                && p.find_scale_item(ScaleKind::Activity, &e.activity_id).is_some()
+                && p.find_scale_item(ScaleKind::Relevance, &e.relevance_with_activity_id).is_some()
+        });
+    if !has_valid_rwa {
+        p.relevance_with_activity_matrix.clear();
+        if let (Some(rel), Some(act)) = (
+            p.scales.get(&ScaleKind::Relevance),
+            p.scales.get(&ScaleKind::Activity),
+        ) {
+            if !rel.items.is_empty() {
+                for (rli, rl) in rel.items.iter().enumerate() {
+                    for (ai, a) in act.items.iter().enumerate() {
+                        let frac = ((rli + ai) as f64)
+                            / ((rel.items.len() + act.items.len()).saturating_sub(2).max(1) as f64);
+                        let target_idx = ((frac * (rel.items.len().saturating_sub(1) as f64)).round() as usize)
+                            .min(rel.items.len() - 1);
+                        p.relevance_with_activity_matrix.push(RelevanceWithActivityEntry {
+                            relevance_id: rl.meta.uuid.clone(),
+                            activity_id: a.meta.uuid.clone(),
+                            relevance_with_activity_id: rel.items[target_idx].meta.uuid.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    let has_valid_risk = !p.risk_level_matrix.is_empty()
+        && p.risk_level_matrix.iter().any(|e| {
+            p.find_scale_item(ScaleKind::Severity, &e.severity_id).is_some()
+                && p.find_scale_item(ScaleKind::Likelihood, &e.likelihood_id).is_some()
+                && p.find_scale_item(ScaleKind::RiskLevel, &e.risk_level_id).is_some()
+        });
+    if !has_valid_risk {
+        p.risk_level_matrix.clear();
+        if let (Some(sev), Some(lik), Some(rlv)) = (
+            p.scales.get(&ScaleKind::Severity),
+            p.scales.get(&ScaleKind::Likelihood),
+            p.scales.get(&ScaleKind::RiskLevel),
+        ) {
+            if !rlv.items.is_empty() {
+                let matrix_4x4 = [
+                    [0usize, 0, 1, 2],
+                    [0, 1, 2, 2],
+                    [1, 2, 2, 3],
+                    [2, 2, 3, 3],
+                ];
+                for (si, s) in sev.items.iter().enumerate() {
+                    for (li, l) in lik.items.iter().enumerate() {
+                        let idx = if sev.items.len() == 4 && lik.items.len() == 4 && rlv.items.len() >= 3 {
+                            matrix_4x4[si][li].min(rlv.items.len() - 1)
+                        } else {
+                            let frac = ((si + li) as f64)
+                                / ((sev.items.len() + lik.items.len()).saturating_sub(2).max(1) as f64);
+                            ((frac * (rlv.items.len().saturating_sub(1) as f64)).round() as usize)
+                                .min(rlv.items.len() - 1)
+                        };
+                        p.risk_level_matrix.push(RiskLevelMatrixEntry {
+                            severity_id: s.meta.uuid.clone(),
+                            likelihood_id: l.meta.uuid.clone(),
+                            risk_level_id: rlv.items[idx].meta.uuid.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    let has_valid_adv = !p.advanced_likelihood_matrix.is_empty()
+        && p.advanced_likelihood_matrix.iter().any(|e| {
+            p.find_scale_item(ScaleKind::SuccessProbability, &e.success_probability_id).is_some()
+                && p.find_scale_item(ScaleKind::TechnicalDifficulty, &e.technical_difficulty_id).is_some()
+                && p.find_scale_item(ScaleKind::Likelihood, &e.likelihood_id).is_some()
+        });
+    if !has_valid_adv {
+        p.advanced_likelihood_matrix.clear();
+        if let (Some(sp), Some(td), Some(lik)) = (
+            p.scales.get(&ScaleKind::SuccessProbability),
+            p.scales.get(&ScaleKind::TechnicalDifficulty),
+            p.scales.get(&ScaleKind::Likelihood),
+        ) {
+            if !lik.items.is_empty() {
+                let td_max = td.items.len().saturating_sub(1);
+                let sp_max = sp.items.len().saturating_sub(1);
+                let denom = (sp_max + td_max).max(1) as f64;
+                for (spi, s) in sp.items.iter().enumerate() {
+                    for (tdi, t) in td.items.iter().enumerate() {
+                        let inv_td = td_max.saturating_sub(tdi);
+                        let frac = ((spi + inv_td) as f64) / denom;
+                        let idx = ((frac * (lik.items.len().saturating_sub(1) as f64)).round() as usize)
+                            .min(lik.items.len() - 1);
+                        p.advanced_likelihood_matrix.push(AdvancedLikelihoodMatrixEntry {
+                            success_probability_id: s.meta.uuid.clone(),
+                            technical_difficulty_id: t.meta.uuid.clone(),
+                            likelihood_id: lik.items[idx].meta.uuid.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Upgrade any 1-item unconfigured placeholder scales in `p` to standard EBIOS RM scales
+/// (preserving all user-configured scales) and rebuild the 4 matrices to match.
+pub fn initialize_unconfigured_scales_and_matrices(p: &mut Project) -> usize {
+    let is_en = p.language == Language::En;
+    let template = new_project(
+        "template",
+        if is_en { ProjectProfile::EbiosRmEn } else { ProjectProfile::EbiosRmFr },
+    );
+    let mut upgraded = 0usize;
+    for (kind, tmpl_scale) in template.scales {
+        let should_replace = match p.scales.get(&kind) {
+            None => true,
+            Some(existing) => Project::is_placeholder_scale(existing),
+        };
+        if should_replace {
+            p.scales.insert(kind, tmpl_scale);
+            upgraded += 1;
+        }
+    }
+    p.relevance_matrix.clear();
+    p.relevance_with_activity_matrix.clear();
+    p.risk_level_matrix.clear();
+    p.advanced_likelihood_matrix.clear();
+    rebuild_missing_matrices(p);
+    upgraded
 }

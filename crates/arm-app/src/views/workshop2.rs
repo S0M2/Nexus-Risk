@@ -49,44 +49,188 @@ fn show_roto(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
     let rel = app.project.scale(ScaleKind::Relevance).map(|s| s.items.clone()).unwrap_or_default();
 
     let mut need_sync = false;
-    let mut del = None;
+    let sel_key = egui::Id::new("ws2_roto_sel");
+    let mut sel_idx: usize = ui.ctx().data_mut(|d| d.get_temp::<usize>(sel_key).unwrap_or(0));
+    let mut row_op: Option<(usize, crate::ui_kit::RowAction)> = None;
+    if crate::ui_kit::delete_key_pressed(ui) && sel_idx < app.project.roto_pairs.len() {
+        row_op = Some((sel_idx, crate::ui_kit::RowAction::Delete));
+    }
+
     for idx in 0..app.project.roto_pairs.len() {
         let prop = arm_calc::compute_roto_relevance(&app.project, &app.project.roto_pairs[idx]);
         if prop.is_some() {
             app.project.roto_pairs[idx].proposed_relevance_id = prop;
         }
-        let roto = &mut app.project.roto_pairs[idx];
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if ui.checkbox(&mut roto.meta.retained, lbl.t("Retenu", "Retained")).changed() {
-                    need_sync = true;
+    }
+
+    crate::ui_kit::card(ui, |ui| {
+        crate::ui_kit::data_table(ui, "ws2_roto_grid")
+            .column(egui_extras::Column::exact(36.0).resizable(false))
+            .column(egui_extras::Column::exact(40.0).resizable(false))
+            .column(egui_extras::Column::initial(150.0).at_least(90.0).resizable(true))
+            .column(egui_extras::Column::initial(145.0).at_least(90.0).resizable(true))
+            .column(egui_extras::Column::initial(145.0).at_least(90.0).resizable(true))
+            .column(egui_extras::Column::initial(100.0).at_least(75.0).resizable(true))
+            .column(egui_extras::Column::initial(100.0).at_least(75.0).resizable(true))
+            .column(egui_extras::Column::initial(95.0).at_least(70.0).resizable(true))
+            .column(egui_extras::Column::initial(95.0).at_least(70.0).resizable(true))
+            .column(egui_extras::Column::initial(110.0).at_least(80.0).resizable(true))
+            .column(egui_extras::Column::remainder().at_least(130.0))
+            .header(26.0, |mut h| {
+                crate::ui_kit::table_header_cell(&mut h, "#");
+                crate::ui_kit::table_header_cell(&mut h, "Ret.");
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Nom", "Name"));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Source de risque", "Risk Origin"));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Objectif visé", "Target Objective"));
+                crate::ui_kit::table_header_cell(&mut h, "Motivation");
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Ressources", "Resources"));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Activité", "Activity"));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Pert. prop.", "Prop. Rel."));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Pert. retenue", "Ret. Rel."));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Justification", "Justification"));
+            })
+            .body(|mut body| {
+                for (idx, roto) in app.project.roto_pairs.iter_mut().enumerate() {
+                    let selected = sel_idx == idx;
+                    body.row(30.0, |mut row| {
+                        let mut action = crate::ui_kit::RowAction::None;
+                        crate::ui_kit::table_index_cell_ctx(&mut row, idx + 1, selected, &mut action);
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            if ui.checkbox(&mut roto.meta.retained, "").changed() {
+                                need_sync = true;
+                            }
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            if crate::ui_kit::table_text_edit(ui, &mut roto.meta.name, "").gained_focus() {
+                                sel_idx = idx;
+                            }
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            let ro_name = roto.risk_origin_id.as_deref()
+                                .and_then(|id| ros.iter().find(|r| r.meta.uuid == id))
+                                .map(|r| r.meta.name.as_str()).unwrap_or("-");
+                            egui::ComboBox::from_id_salt(format!("roto_ro_{idx}"))
+                                .width((ui.available_width() - 8.0).max(75.0))
+                                .selected_text(ro_name)
+                                .show_ui(ui, |ui| {
+                                    for r in &ros {
+                                        if ui.selectable_value(&mut roto.risk_origin_id, Some(r.meta.uuid.clone()), &r.meta.name).changed() {
+                                            need_sync = true;
+                                        }
+                                    }
+                                });
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            let to_name = roto.target_objective_id.as_deref()
+                                .and_then(|id| tos.iter().find(|t| t.meta.uuid == id))
+                                .map(|t| t.meta.name.as_str()).unwrap_or("-");
+                            egui::ComboBox::from_id_salt(format!("roto_to_{idx}"))
+                                .width((ui.available_width() - 8.0).max(75.0))
+                                .selected_text(to_name)
+                                .show_ui(ui, |ui| {
+                                    for t in &tos {
+                                        if ui.selectable_value(&mut roto.target_objective_id, Some(t.meta.uuid.clone()), &t.meta.name).changed() {
+                                            need_sync = true;
+                                        }
+                                    }
+                                });
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            let m_name = roto.motivation_id.as_deref().and_then(|id| mot.iter().find(|x| x.meta.uuid == id)).map(|x| x.meta.name.as_str()).unwrap_or("-");
+                            egui::ComboBox::from_id_salt(format!("roto_m_{idx}"))
+                                .width((ui.available_width() - 8.0).max(65.0))
+                                .selected_text(m_name)
+                                .show_ui(ui, |ui| {
+                                    for x in &mot { ui.selectable_value(&mut roto.motivation_id, Some(x.meta.uuid.clone()), &x.meta.name); }
+                                });
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            let r_name = roto.resources_id.as_deref().and_then(|id| res.iter().find(|x| x.meta.uuid == id)).map(|x| x.meta.name.as_str()).unwrap_or("-");
+                            egui::ComboBox::from_id_salt(format!("roto_r_{idx}"))
+                                .width((ui.available_width() - 8.0).max(65.0))
+                                .selected_text(r_name)
+                                .show_ui(ui, |ui| {
+                                    for x in &res { ui.selectable_value(&mut roto.resources_id, Some(x.meta.uuid.clone()), &x.meta.name); }
+                                });
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            let a_name = roto.activity_id.as_deref().and_then(|id| act.iter().find(|x| x.meta.uuid == id)).map(|x| x.meta.name.as_str()).unwrap_or("-");
+                            egui::ComboBox::from_id_salt(format!("roto_a_{idx}"))
+                                .width((ui.available_width() - 8.0).max(60.0))
+                                .selected_text(a_name)
+                                .show_ui(ui, |ui| {
+                                    for x in &act { ui.selectable_value(&mut roto.activity_id, Some(x.meta.uuid.clone()), &x.meta.name); }
+                                });
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            let p_name = roto.proposed_relevance_id.as_deref().and_then(|id| rel.iter().find(|x| x.meta.uuid == id)).map(|x| x.meta.name.as_str()).unwrap_or("-");
+                            ui.label(p_name);
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            let ret_name = roto.retained_relevance_id.as_deref().and_then(|id| rel.iter().find(|x| x.meta.uuid == id)).map(|x| x.meta.name.as_str()).unwrap_or("-");
+                            egui::ComboBox::from_id_salt(format!("roto_rel_{idx}"))
+                                .width((ui.available_width() - 8.0).max(70.0))
+                                .selected_text(ret_name)
+                                .show_ui(ui, |ui| {
+                                    for x in &rel { ui.selectable_value(&mut roto.retained_relevance_id, Some(x.meta.uuid.clone()), &x.meta.name); }
+                                });
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            crate::ui_kit::table_text_edit(ui, &mut roto.justification, lbl.t("Justification...", "Justification..."));
+                        });
+                        if action != crate::ui_kit::RowAction::None {
+                            row_op = Some((idx, action));
+                        }
+                    });
                 }
-                ui.text_edit_singleline(&mut roto.meta.name);
-                if ui.button("Suppr.").clicked() { del = Some(idx); }
             });
+    });
+
+    if let Some((idx, op)) = row_op {
+        match op {
+            crate::ui_kit::RowAction::Select => sel_idx = idx,
+            crate::ui_kit::RowAction::MoveUp if idx > 0 => {
+                app.project.roto_pairs.swap(idx, idx - 1);
+                sel_idx = idx - 1;
+            }
+            crate::ui_kit::RowAction::MoveDown if idx + 1 < app.project.roto_pairs.len() => {
+                app.project.roto_pairs.swap(idx, idx + 1);
+                sel_idx = idx + 1;
+            }
+            crate::ui_kit::RowAction::Duplicate => {
+                let mut copy = app.project.roto_pairs[idx].clone();
+                copy.meta.uuid = new_id();
+                copy.meta.name = format!("{} (copie)", copy.meta.name);
+                app.project.roto_pairs.insert(idx + 1, copy);
+                sel_idx = idx + 1;
+                need_sync = true;
+            }
+            crate::ui_kit::RowAction::ToggleRetained => {
+                app.project.roto_pairs[idx].meta.retained = !app.project.roto_pairs[idx].meta.retained;
+                need_sync = true;
+            }
+            crate::ui_kit::RowAction::Delete => {
+                app.project.roto_pairs.remove(idx);
+                if sel_idx >= app.project.roto_pairs.len() && sel_idx > 0 {
+                    sel_idx -= 1;
+                }
+                need_sync = true;
+            }
+            _ => {}
+        }
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(sel_key, sel_idx));
+
+    // Detail inspector for selected ROTO pair (EFR, Feared Events, Activity Areas, Attack Tools, ARM Feats)
+    if let Some(roto) = app.project.roto_pairs.get_mut(sel_idx) {
+        ui.add_space(6.0);
+        crate::ui_kit::card(ui, |ui| {
+            ui.strong(format!("{} — {}", lbl.t("Détails du couple SR/OV sélectionné", "Selected ROTO Pair Details"), roto.meta.name));
             ui.horizontal_wrapped(|ui| {
-                let ro_name = roto.risk_origin_id.as_deref()
-                    .and_then(|id| ros.iter().find(|r| r.meta.uuid == id))
-                    .map(|r| r.meta.name.as_str()).unwrap_or("-");
-                egui::ComboBox::from_id_salt(format!("roto_ro_{idx}")).selected_text(format!("SR: {ro_name}")).show_ui(ui, |ui| {
-                    for r in &ros {
-                        ui.selectable_value(&mut roto.risk_origin_id, Some(r.meta.uuid.clone()), &r.meta.name);
-                    }
-                });
-
-                let to_name = roto.target_objective_id.as_deref()
-                    .and_then(|id| tos.iter().find(|t| t.meta.uuid == id))
-                    .map(|t| t.meta.name.as_str()).unwrap_or("-");
-                egui::ComboBox::from_id_salt(format!("roto_to_{idx}")).selected_text(format!("OV: {to_name}")).show_ui(ui, |ui| {
-                    for t in &tos {
-                        ui.selectable_value(&mut roto.target_objective_id, Some(t.meta.uuid.clone()), &t.meta.name);
-                    }
-                });
-
                 let des_name = roto.desired_end_state_id.as_deref()
                     .and_then(|id| dess.iter().find(|d| d.meta.uuid == id))
                     .map(|d| d.meta.name.as_str()).unwrap_or("-");
-                egui::ComboBox::from_id_salt(format!("roto_des_{idx}"))
+                egui::ComboBox::from_id_salt("roto_sel_des")
                     .selected_text(format!("EFR: {des_name}"))
                     .show_ui(ui, |ui| {
                         if ui.selectable_label(roto.desired_end_state_id.is_none(), "-").clicked() {
@@ -96,8 +240,7 @@ fn show_roto(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                             ui.selectable_value(&mut roto.desired_end_state_id, Some(d.meta.uuid.clone()), &d.meta.name);
                         }
                     });
-
-                egui::ComboBox::from_id_salt(format!("roto_fe_{idx}"))
+                egui::ComboBox::from_id_salt("roto_sel_fe")
                     .selected_text(format!("{} ({})", lbl.feared_events(), roto.feared_event_ids.len()))
                     .show_ui(ui, |ui| {
                         for f in &fes {
@@ -109,61 +252,12 @@ fn show_roto(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
                             }
                         }
                     });
-
-                let m_name = roto.motivation_id.as_deref().and_then(|id| mot.iter().find(|x| x.meta.uuid == id)).map(|x| x.meta.name.as_str()).unwrap_or("Motivation");
-                egui::ComboBox::from_id_salt(format!("roto_m_{idx}")).selected_text(m_name).show_ui(ui, |ui| {
-                    for x in &mot { ui.selectable_value(&mut roto.motivation_id, Some(x.meta.uuid.clone()), &x.meta.name); }
-                });
-
-                let r_name = roto.resources_id.as_deref().and_then(|id| res.iter().find(|x| x.meta.uuid == id)).map(|x| x.meta.name.as_str()).unwrap_or("Ressources");
-                egui::ComboBox::from_id_salt(format!("roto_r_{idx}")).selected_text(r_name).show_ui(ui, |ui| {
-                    for x in &res { ui.selectable_value(&mut roto.resources_id, Some(x.meta.uuid.clone()), &x.meta.name); }
-                });
-
-                let a_name = roto.activity_id.as_deref().and_then(|id| act.iter().find(|x| x.meta.uuid == id)).map(|x| x.meta.name.as_str()).unwrap_or("Activité");
-                egui::ComboBox::from_id_salt(format!("roto_a_{idx}")).selected_text(a_name).show_ui(ui, |ui| {
-                    for x in &act { ui.selectable_value(&mut roto.activity_id, Some(x.meta.uuid.clone()), &x.meta.name); }
-                });
+                multi_select_catalog(ui, "roto_sel_aa", lbl.t("Domaines d'activité", "Activity Areas"), &areas, &mut roto.activity_area_ids);
+                multi_select_catalog(ui, "roto_sel_at", lbl.t("Outils d'attaque", "Attack Tools"), &tools, &mut roto.attack_tool_ids);
+                multi_select_catalog(ui, "roto_sel_af", lbl.t("Capacités (ARM Feats)", "ARM Feats"), &feats, &mut roto.arm_feat_ids);
             });
-
-            if !areas.is_empty() || !tools.is_empty() || !feats.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    multi_select_catalog(
-                        ui,
-                        &format!("roto_aa_{idx}"),
-                        lbl.t("Domaines d'activité", "Activity Areas"),
-                        &areas,
-                        &mut roto.activity_area_ids,
-                    );
-                    multi_select_catalog(
-                        ui,
-                        &format!("roto_at_{idx}"),
-                        lbl.t("Outils d'attaque", "Attack Tools"),
-                        &tools,
-                        &mut roto.attack_tool_ids,
-                    );
-                    multi_select_catalog(
-                        ui,
-                        &format!("roto_af_{idx}"),
-                        lbl.t("Capacités (ARM Feats)", "ARM Feats"),
-                        &feats,
-                        &mut roto.arm_feat_ids,
-                    );
-                });
-            }
-
-            ui.horizontal(|ui| {
-                let p_name = roto.proposed_relevance_id.as_deref().and_then(|id| rel.iter().find(|x| x.meta.uuid == id)).map(|x| x.meta.name.as_str()).unwrap_or("-");
-                ui.label(format!("{} {p_name}", lbl.t("Pertinence proposée :", "Proposed Relevance:")));
-                let ret_name = roto.retained_relevance_id.as_deref().and_then(|id| rel.iter().find(|x| x.meta.uuid == id)).map(|x| x.meta.name.as_str()).unwrap_or("-");
-                egui::ComboBox::from_id_salt(format!("roto_rel_{idx}")).selected_text(format!("{} {ret_name}", lbl.t("Retenue:", "Retained:"))).show_ui(ui, |ui| {
-                    for x in &rel { ui.selectable_value(&mut roto.retained_relevance_id, Some(x.meta.uuid.clone()), &x.meta.name); }
-                });
-            });
-            ui.add(egui::TextEdit::singleline(&mut roto.justification).hint_text(lbl.t("Justification...", "Justification...")));
         });
     }
-    if let Some(i) = del { app.project.roto_pairs.remove(i); need_sync = true; }
     if need_sync { app.refresh_checks(); }
 }
 

@@ -71,6 +71,8 @@ pub struct ArmApp {
     pub last_autosave: std::time::Instant,
     pub recent_files: Vec<String>,
     pub last_window_title: String,
+    pub alert_popover_open: bool,
+    pub highlight_element_uuid: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
@@ -186,6 +188,8 @@ impl ArmApp {
             last_autosave: std::time::Instant::now(),
             recent_files: prefs.recent_files,
             last_window_title: String::new(),
+            alert_popover_open: false,
+            highlight_element_uuid: None,
         }
     }
 
@@ -262,12 +266,6 @@ impl ArmApp {
             self.open_tabs[idx].title = title.to_string();
             self.active_open_tab = idx;
         } else {
-            if self.open_tabs.len() >= 6 {
-                let evict = if self.active_open_tab == 0 { 1 } else { 0 };
-                if evict < self.open_tabs.len() {
-                    self.open_tabs.remove(evict);
-                }
-            }
             self.open_tabs.push(OpenEditorTab {
                 title: title.to_string(),
                 tab,
@@ -1027,7 +1025,7 @@ impl eframe::App for ArmApp {
                         .strong(),
                 ).fill(egui::Color32::from_rgb(alert_rgb[0], alert_rgb[1], alert_rgb[2]))).clicked() {
                     self.refresh_checks();
-                    self.active_tab = NavTab::Checker;
+                    self.alert_popover_open = !self.alert_popover_open;
                 }
                 ui.separator();
                 ui.label(format!("{} bibliothèques", self.libraries.len()));
@@ -1048,30 +1046,25 @@ impl eframe::App for ArmApp {
         let lbl = Labels::new(self.project.language, self.project.project_type);
         if self.sidebar_visible {
             let panel_resp = egui::SidePanel::left("nav_panel")
-                .resizable(false)
-                .exact_width(self.sidebar_width)
+                .resizable(true)
+                .default_width(self.sidebar_width)
+                .width_range(230.0..=440.0)
                 .show(ctx, |ui| {
-                let inner_w = (self.sidebar_width - 22.0).max(180.0);
-                egui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .horizontal_scroll_offset(0.0)
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(ui, |ui| {
-                    ui.set_width(inner_w);
-                    ui.set_max_width(inner_w);
+                let inner_w = (ui.available_width() - 4.0).max(200.0);
+                // Pinned static header (never scrolls away under the toolbar!)
                 ui.horizontal(|ui| {
                     if crate::ui_kit::tab_pill(ui, self.active_tab == NavTab::Overview, lbl.t("Projets", "Projects")).clicked() {
-                        self.active_tab = NavTab::Overview;
+                        self.open_or_focus_tab(lbl.t("Vue d'ensemble", "Overview"), NavTab::Overview, 0);
                     }
                     let in_ws = matches!(
                         self.active_tab,
                         NavTab::Workshop1 | NavTab::Workshop2 | NavTab::Workshop3 | NavTab::Workshop4 | NavTab::Workshop5
                     );
                     if crate::ui_kit::tab_pill(ui, in_ws, lbl.t("Ateliers", "Workshops")).clicked() && !in_ws {
-                        self.active_tab = NavTab::Workshop1;
+                        self.open_or_focus_tab(lbl.t("Objectifs et cadre temporel", "Objectives & Timeframe"), NavTab::Workshop1, 0);
                     }
                     if crate::ui_kit::tab_pill(ui, self.active_tab == NavTab::Reports, lbl.t("Rapports", "Reports")).clicked() {
-                        self.active_tab = NavTab::Reports;
+                        self.open_or_focus_tab(lbl.t("Rapports & Exports", "Reports & Exports"), NavTab::Reports, 0);
                     }
                 });
                 ui.separator();
@@ -1081,7 +1074,7 @@ impl eframe::App for ArmApp {
                     egui::vec2(inner_w, 24.0),
                     egui::Button::new(lbl.t("Gérer les versions", "Manage Versions")).truncate(),
                 ).clicked() {
-                    self.active_tab = NavTab::VersionsHelp;
+                    self.open_or_focus_tab(lbl.t("Versions & Aide", "Versions & Help"), NavTab::VersionsHelp, 0);
                 }
                 ui.separator();
 
@@ -1102,7 +1095,15 @@ impl eframe::App for ArmApp {
                     egui::FontId::proportional(12.5),
                     egui::Color32::WHITE,
                 );
-                ui.add_space(6.0);
+                ui.add_space(4.0);
+
+                // Strict vertical-only scroll area for the workshop accordion & bottom nav
+                egui::ScrollArea::vertical()
+                    .id_salt("sidebar_accordion_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                    let inner_w = (ui.available_width() - 4.0).max(180.0);
+                    ui.set_max_width(inner_w);
 
                 let dark = ui.visuals().dark_mode;
                 let acc_btn = |ui: &mut egui::Ui, active: bool, title: &str| -> bool {
@@ -1386,42 +1387,21 @@ impl eframe::App for ArmApp {
                 });
             });
 
-            // Interactive 6px drag splitter on the right edge of the left sidebar
-            let panel_rect = panel_resp.response.rect;
-            let splitter_rect = egui::Rect::from_min_max(
-                egui::pos2(panel_rect.max.x - 3.0, panel_rect.min.y),
-                egui::pos2(panel_rect.max.x + 3.0, panel_rect.max.y),
-            );
-            egui::Area::new(egui::Id::new("nav_panel_splitter"))
-                .order(egui::Order::Foreground)
-                .fixed_pos(splitter_rect.min)
-                .show(ctx, |ui| {
-                    let (r, drag_resp) = ui.allocate_exact_size(splitter_rect.size(), egui::Sense::drag());
-                    if drag_resp.hovered() || drag_resp.dragged() {
-                        ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
-                        let col = if ui.visuals().dark_mode {
-                            crate::ui_kit::NAVY_LIGHT
-                        } else {
-                            crate::ui_kit::NAVY
-                        };
-                        ui.painter().line_segment(
-                            [egui::pos2(r.center().x, r.min.y), egui::pos2(r.center().x, r.max.y)],
-                            egui::Stroke::new(2.0_f32, col),
-                        );
-                    }
-                    if drag_resp.dragged() {
-                        self.sidebar_width = (self.sidebar_width + drag_resp.drag_delta().x).clamp(220.0, 480.0);
-                    }
-                    if drag_resp.drag_stopped() {
-                        self.persist_prefs();
-                    }
-                });
+            let new_w = panel_resp.response.rect.width().clamp(230.0, 440.0);
+            if (new_w - self.sidebar_width).abs() > 1.0 {
+                self.sidebar_width = new_w;
+                if ctx.input(|i| i.pointer.any_released()) {
+                    self.persist_prefs();
+                }
+            }
         }
 
         egui::CentralPanel::default().show(ctx, |ui| {
             if !self.open_tabs.is_empty() {
                 let mut to_activate: Option<usize> = None;
                 let mut to_close: Option<usize> = None;
+                let mut close_others: Option<usize> = None;
+                let mut close_all = false;
                 let dark_tabs = ui.visuals().dark_mode;
                 let bar_bg = if dark_tabs { egui::Color32::from_rgb(22, 28, 38) } else { egui::Color32::from_rgb(232, 237, 245) };
                 let bar_border = if dark_tabs { egui::Color32::from_rgb(56, 68, 86) } else { crate::ui_kit::BORDER };
@@ -1430,66 +1410,113 @@ impl eframe::App for ArmApp {
                     .stroke(egui::Stroke::new(1.0_f32, bar_border))
                     .inner_margin(egui::Margin::symmetric(6, 4))
                     .show(ui, |ui| {
-                        egui::ScrollArea::horizontal().id_salt("open_tabs_bar").show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                for (idx, ot) in self.open_tabs.iter().enumerate() {
-                                    let is_active = idx == self.active_open_tab
-                                        && self.active_tab == ot.tab;
-                                    let bg = if is_active {
-                                        if dark_tabs { egui::Color32::from_rgb(38, 52, 74) } else { egui::Color32::WHITE }
-                                    } else if dark_tabs {
-                                        egui::Color32::from_rgb(28, 35, 46)
-                                    } else {
-                                        egui::Color32::from_rgb(218, 226, 238)
-                                    };
-                                    let fg = if is_active {
-                                        if dark_tabs { egui::Color32::WHITE } else { crate::ui_kit::NAVY }
-                                    } else if dark_tabs {
-                                        egui::Color32::from_rgb(190, 202, 218)
-                                    } else {
-                                        egui::Color32::from_rgb(55, 65, 81)
-                                    };
-                                    let tab_border = if is_active {
-                                        if dark_tabs { crate::ui_kit::NAVY_LIGHT } else { crate::ui_kit::NAVY }
-                                    } else {
-                                        bar_border
-                                    };
-                                    egui::Frame::new()
-                                        .fill(bg)
-                                        .stroke(egui::Stroke::new(1.0_f32, tab_border))
-                                        .corner_radius(4.0)
-                                        .inner_margin(egui::Margin::symmetric(8, 3))
-                                        .show(ui, |ui| {
-                                            ui.horizontal(|ui| {
-                                                let tab_resp = ui.add(
-                                                    egui::Label::new(
-                                                        egui::RichText::new(&ot.title)
-                                                            .color(fg)
-                                                            .size(12.0)
-                                                            .strong(),
-                                                    )
-                                                    .sense(egui::Sense::click()),
-                                                );
-                                                if tab_resp.clicked() {
-                                                    to_activate = Some(idx);
-                                                }
-                                                let close_btn = ui.add(
-                                                    egui::Button::new(
-                                                        egui::RichText::new("x").color(fg).size(11.0),
-                                                    )
-                                                    .frame(false),
-                                                );
-                                                if close_btn.clicked() {
-                                                    to_close = Some(idx);
-                                                }
-                                            });
-                                        });
-                                }
+                        ui.horizontal(|ui| {
+                            let avail_tabs_w = (ui.available_width() - 68.0).max(120.0);
+                            egui::ScrollArea::horizontal()
+                                .id_salt("open_tabs_bar")
+                                .max_width(avail_tabs_w)
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                        for (idx, ot) in self.open_tabs.iter().enumerate() {
+                                            let is_active = idx == self.active_open_tab
+                                                && self.active_tab == ot.tab;
+                                            let bg = if is_active {
+                                                if dark_tabs { egui::Color32::from_rgb(38, 52, 74) } else { egui::Color32::WHITE }
+                                            } else if dark_tabs {
+                                                egui::Color32::from_rgb(28, 35, 46)
+                                            } else {
+                                                egui::Color32::from_rgb(218, 226, 238)
+                                            };
+                                            let fg = if is_active {
+                                                if dark_tabs { egui::Color32::WHITE } else { crate::ui_kit::NAVY }
+                                            } else if dark_tabs {
+                                                egui::Color32::from_rgb(190, 202, 218)
+                                            } else {
+                                                egui::Color32::from_rgb(55, 65, 81)
+                                            };
+                                            let tab_border = if is_active {
+                                                if dark_tabs { crate::ui_kit::NAVY_LIGHT } else { crate::ui_kit::NAVY }
+                                            } else {
+                                                bar_border
+                                            };
+                                            egui::Frame::new()
+                                                .fill(bg)
+                                                .stroke(egui::Stroke::new(1.0_f32, tab_border))
+                                                .corner_radius(4.0)
+                                                .inner_margin(egui::Margin::symmetric(8, 3))
+                                                .show(ui, |ui| {
+                                                    ui.horizontal(|ui| {
+                                                        let tab_resp = ui.add(
+                                                            egui::Label::new(
+                                                                egui::RichText::new(&ot.title)
+                                                                    .color(fg)
+                                                                    .size(12.0)
+                                                                    .strong(),
+                                                            )
+                                                            .sense(egui::Sense::click()),
+                                                        );
+                                                        if tab_resp.clicked() {
+                                                            to_activate = Some(idx);
+                                                        }
+                                                        if tab_resp.middle_clicked() {
+                                                            to_close = Some(idx);
+                                                        }
+                                                        tab_resp.context_menu(|ui| {
+                                                            if ui.button(lbl.t("Fermer", "Close")).clicked() {
+                                                                to_close = Some(idx);
+                                                                ui.close_menu();
+                                                            }
+                                                            if ui.button(lbl.t("Fermer les autres", "Close Others")).clicked() {
+                                                                close_others = Some(idx);
+                                                                ui.close_menu();
+                                                            }
+                                                            if ui.button(lbl.t("Tout fermer", "Close All")).clicked() {
+                                                                close_all = true;
+                                                                ui.close_menu();
+                                                            }
+                                                        });
+                                                        let close_btn = ui.add(
+                                                            egui::Button::new(
+                                                                egui::RichText::new("x").color(fg).size(11.0),
+                                                            )
+                                                            .frame(false),
+                                                        );
+                                                        if close_btn.clicked() {
+                                                            to_close = Some(idx);
+                                                        }
+                                                    });
+                                                });
+                                        }
+                                    });
+                                });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.menu_button(format!("▾ ({})", self.open_tabs.len()), |ui| {
+                                    for (idx, ot) in self.open_tabs.iter().enumerate() {
+                                        if ui.selectable_label(idx == self.active_open_tab, &ot.title).clicked() {
+                                            to_activate = Some(idx);
+                                            ui.close_menu();
+                                        }
+                                    }
+                                    ui.separator();
+                                    if ui.button(lbl.t("Tout fermer", "Close All")).clicked() {
+                                        close_all = true;
+                                        ui.close_menu();
+                                    }
+                                });
                             });
                         });
                     });
-                if let Some(idx) = to_close {
+                if close_all {
+                    self.open_tabs.clear();
+                    self.active_open_tab = 0;
+                } else if let Some(keep) = close_others {
+                    if let Some(tab) = self.open_tabs.get(keep).cloned() {
+                        self.open_tabs = vec![tab];
+                        self.active_open_tab = 0;
+                        self.activate_open_tab(0);
+                    }
+                } else if let Some(idx) = to_close {
                     self.open_tabs.remove(idx);
                     if self.open_tabs.is_empty() {
                         self.active_open_tab = 0;
@@ -1527,6 +1554,7 @@ impl eframe::App for ArmApp {
 
         views::project_wizard::show_modal(self, ctx);
         self.show_command_palette(ctx);
+        self.show_alert_popover(ctx);
 
         // Auto-snapshot Undo history on interaction completion (pointer release or Enter/Delete/Backspace)
         let should_check_undo = ctx.input(|i| {
@@ -1564,6 +1592,83 @@ impl eframe::App for ArmApp {
 }
 
 impl ArmApp {
+    fn show_alert_popover(&mut self, ctx: &egui::Context) {
+        if !self.alert_popover_open {
+            return;
+        }
+        let lbl = Labels::new(self.project.language, self.project.project_type);
+        let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let mut jump: Option<(String, NavTab, usize, String)> = None;
+
+        egui::Window::new(format!(
+            "{} ({})",
+            lbl.t("Alertes de cohérence", "Consistency Alerts"),
+            self.checker_problems.len()
+        ))
+        .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(12.0, -34.0))
+        .default_width(520.0)
+        .max_height(380.0)
+        .collapsible(false)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if ui.small_button(lbl.t("Ouvrir la vue complète", "Open Full Checker")).clicked() {
+                    self.open_or_focus_tab(lbl.t("Vérification du projet", "Project Checker"), NavTab::Checker, 0);
+                    close = true;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button(lbl.t("Fermer", "Close")).clicked() {
+                        close = true;
+                    }
+                });
+            });
+            ui.separator();
+            if self.checker_problems.is_empty() {
+                ui.colored_label(
+                    egui::Color32::from_rgb(46, 160, 80),
+                    lbl.t("Aucune anomalie détectée dans le projet !", "No issues detected!"),
+                );
+            } else {
+                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                    for p in &self.checker_problems {
+                        let (sev_col, sev_tag) = match p.severity {
+                            arm_checker::CheckSeverity::Error => (egui::Color32::from_rgb(229, 57, 53), "ERR"),
+                            arm_checker::CheckSeverity::Warning => (egui::Color32::from_rgb(235, 145, 25), "AVERT"),
+                            arm_checker::CheckSeverity::Info => (egui::Color32::from_rgb(59, 130, 246), "INFO"),
+                        };
+                        let (tab, sub, title) = match (p.workshop, p.checker_id.as_str()) {
+                            (0, _) => (NavTab::ScalesMatrices, 0, lbl.t("Échelles & Matrices", "Scales & Matrices")),
+                            (1, "RequiredElementsChecker") => (NavTab::Workshop1, 3, lbl.business_assets()),
+                            (1, _) => (NavTab::Workshop1, 0, lbl.t("Atelier 1", "Workshop 1")),
+                            (2, _) => (NavTab::Workshop2, 0, lbl.t("Couples SR/OV", "ROTO Pairs")),
+                            (3, _) => (NavTab::Workshop3, 0, lbl.stakeholders()),
+                            (4, _) => (NavTab::Workshop4, 0, lbl.t("Scénarios opérationnels", "Operational Scenarios")),
+                            (5, "ResidualRisksChecker") => (NavTab::Workshop5, 1, lbl.t("Risque résiduel", "Residual Risk")),
+                            _ => (NavTab::Workshop5, 0, lbl.t("Plan d'action (PTR)", "Action Plan (RTP)")),
+                        };
+                        ui.horizontal(|ui| {
+                            ui.colored_label(sev_col, format!("[{sev_tag}]"));
+                            let ws_tag = if p.workshop == 0 { "Éch.".to_string() } else { format!("A{}", p.workshop) };
+                            let row_txt = format!("[{ws_tag}] {} — {}", p.target_name, p.message);
+                            if ui.selectable_label(false, row_txt).clicked() {
+                                jump = Some((title.to_string(), tab, sub, p.target_name.clone()));
+                                close = true;
+                            }
+                        });
+                    }
+                });
+            }
+        });
+
+        if let Some((title, tab, sub, target)) = jump {
+            self.highlight_element_uuid = Some(target.clone());
+            self.open_or_focus_tab(&title, tab, sub);
+            self.status_msg = format!("Redirection vers : {target}");
+        }
+        if close {
+            self.alert_popover_open = false;
+        }
+    }
+
     fn show_command_palette(&mut self, ctx: &egui::Context) {
         if !self.cmd_palette_open {
             return;

@@ -625,6 +625,31 @@ pub fn table_index_cell_ctx(
     });
 }
 
+/// Luminance-adaptive foreground text color for colored badges/matrix cells.
+pub fn contrast_text_color(bg: egui::Color32) -> egui::Color32 {
+    let luma = 0.299 * (bg.r() as f32) + 0.587 * (bg.g() as f32) + 0.114 * (bg.b() as f32);
+    if luma > 148.0 {
+        egui::Color32::from_rgb(18, 24, 34)
+    } else {
+        egui::Color32::WHITE
+    }
+}
+
+/// Adaptive heading color readable in both Light and Dark mode.
+pub fn adaptive_title_color(dark: bool) -> egui::Color32 {
+    if dark {
+        egui::Color32::from_rgb(147, 197, 253)
+    } else {
+        NAVY
+    }
+}
+
+/// Returns true when the user pressed Delete or Backspace while NOT editing a text field.
+pub fn delete_key_pressed(ui: &egui::Ui) -> bool {
+    !ui.ctx().wants_keyboard_input()
+        && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace))
+}
+
 /// Interactive data cell: click selects row, right-click opens row context menu.
 pub fn table_cell_ctx(
     row: &mut egui_extras::TableRow<'_, '_>,
@@ -632,6 +657,7 @@ pub fn table_cell_ctx(
     action: &mut RowAction,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
+    let row_idx = row.index();
     row.col(|ui| {
         let dark = ui.visuals().dark_mode;
         let rect = ui.max_rect();
@@ -648,17 +674,22 @@ pub fn table_cell_ctx(
             [rect.right_top(), rect.right_bottom()],
             egui::Stroke::new(0.5_f32, border),
         );
-        let resp = ui.interact(rect, ui.id().with("cell_ctx"), egui::Sense::click());
+        ui.add_space(4.0);
+        add_contents(ui);
+        let resp = ui.interact(
+            rect,
+            ui.id().with(("cell_ctx", row_idx, rect.min.x as i32)),
+            egui::Sense::click(),
+        );
         if resp.clicked() && *action == RowAction::None {
             *action = RowAction::Select;
         }
         resp.context_menu(|ui| table_row_menu(ui, action));
-        ui.add_space(4.0);
-        add_contents(ui);
     });
 }
 
 /// Subtle frameless delete button for table rows to avoid heavy gray chrome.
+#[allow(dead_code)]
 pub fn delete_button(ui: &mut egui::Ui) -> egui::Response {
     let col = if ui.visuals().dark_mode {
         egui::Color32::from_rgb(244, 114, 114)
@@ -672,12 +703,40 @@ pub fn delete_button(ui: &mut egui::Ui) -> egui::Response {
     .on_hover_text("Supprimer")
 }
 
-/// Full-width single-line text edit inside a resizable table column.
+/// Clean DHTMLX-style single-line cell editor: frameless at rest, subtle accent border on hover/focus.
 pub fn table_text_edit(ui: &mut egui::Ui, text: &mut String, hint: &str) -> egui::Response {
     let w = (ui.available_width() - 8.0).max(40.0);
-    let mut te = egui::TextEdit::singleline(text).desired_width(w);
+    let mut te = egui::TextEdit::singleline(text)
+        .desired_width(w)
+        .frame(false);
     if !hint.is_empty() {
         te = te.hint_text(hint);
     }
-    ui.add(te)
+    let resp = ui.add(te);
+    if resp.has_focus() {
+        let accent = if ui.visuals().dark_mode {
+            egui::Color32::from_rgb(96, 165, 250)
+        } else {
+            NAVY
+        };
+        ui.painter().rect_stroke(
+            resp.rect.expand(2.0),
+            2.0,
+            egui::Stroke::new(1.25_f32, accent),
+            egui::StrokeKind::Inside,
+        );
+    } else if resp.hovered() {
+        let hover_col = if ui.visuals().dark_mode {
+            egui::Color32::from_rgb(76, 94, 120)
+        } else {
+            egui::Color32::from_rgb(180, 196, 218)
+        };
+        ui.painter().rect_stroke(
+            resp.rect.expand(1.5),
+            2.0,
+            egui::Stroke::new(0.8_f32, hover_col),
+            egui::StrokeKind::Inside,
+        );
+    }
+    resp
 }

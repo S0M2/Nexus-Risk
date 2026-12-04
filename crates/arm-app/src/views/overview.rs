@@ -26,7 +26,7 @@ pub fn show(app: &mut ArmApp, ui: &mut egui::Ui) {
 
                 ui.label(lbl.t("Méthode :", "Method:"));
                 egui::ComboBox::from_id_salt("proj_type_cb")
-                    .selected_text(format!("{:?}", app.project.project_type))
+                    .selected_text(lbl.project_type_label(app.project.project_type))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(&mut app.project.project_type, ProjectType::EbiosRm, "EBIOS RM");
                         ui.selectable_value(&mut app.project.project_type, ProjectType::Iso27005, "ISO 27005");
@@ -35,7 +35,7 @@ pub fn show(app: &mut ArmApp, ui: &mut egui::Ui) {
 
                 ui.label(lbl.t("Calcul de vraisemblance :", "Likelihood Calculation:"));
                 egui::ComboBox::from_id_salt("lik_calc_cb")
-                    .selected_text(format!("{:?}", app.project.likelihood_calculation_method))
+                    .selected_text(lbl.calc_method_label(app.project.likelihood_calculation_method))
                     .show_ui(ui, |ui| {
                         for m in [
                             CalculationMethod::Standard,
@@ -44,7 +44,11 @@ pub fn show(app: &mut ArmApp, ui: &mut egui::Ui) {
                             CalculationMethod::Advanced,
                             CalculationMethod::Express,
                         ] {
-                            ui.selectable_value(&mut app.project.likelihood_calculation_method, m, format!("{m:?}"));
+                            ui.selectable_value(
+                                &mut app.project.likelihood_calculation_method,
+                                m,
+                                lbl.calc_method_label(m),
+                            );
                         }
                     });
                 ui.end_row();

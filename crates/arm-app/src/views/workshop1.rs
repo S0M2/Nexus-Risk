@@ -585,10 +585,8 @@ fn show_business_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
     // Master table (DHTMLX-style: per-column filters, dynamic grouping, inline editing, vector icons)
     let mut st: BaTableState = load_temp_state(ui, "ws1_ba_table_state");
     let mut row_op: Option<(usize, crate::ui_kit::RowAction)> = None;
-    if !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) {
-        if app.selected_w1_row < app.project.business_assets.len() {
-            row_op = Some((app.selected_w1_row, crate::ui_kit::RowAction::Delete));
-        }
+    if crate::ui_kit::delete_key_pressed(ui) && app.selected_w1_row < app.project.business_assets.len() {
+        row_op = Some((app.selected_w1_row, crate::ui_kit::RowAction::Delete));
     }
 
     crate::ui_kit::card(ui, |ui| {
@@ -1145,10 +1143,8 @@ fn show_supporting_assets(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
         .collect();
 
     let mut sa_row_op: Option<(usize, crate::ui_kit::RowAction)> = None;
-    if !ui.ctx().wants_keyboard_input() && ui.input(|i| i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace)) {
-        if st.selected_row < app.project.supporting_assets.len() {
-            sa_row_op = Some((st.selected_row, crate::ui_kit::RowAction::Delete));
-        }
+    if crate::ui_kit::delete_key_pressed(ui) && st.selected_row < app.project.supporting_assets.len() {
+        sa_row_op = Some((st.selected_row, crate::ui_kit::RowAction::Delete));
     }
     crate::ui_kit::card(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
@@ -1808,39 +1804,262 @@ fn show_security_measures(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
     let sm_q = sm_filter.trim().to_lowercase();
 
     let statuses = app.project.scale(ScaleKind::Status).map(|s| s.items.clone()).unwrap_or_default();
-    let mut del = None;
-    for (idx, sm) in app.project.security_measures.iter_mut().enumerate() {
-        if !sm_q.is_empty()
-            && !sm.meta.name.to_lowercase().contains(&sm_q)
-            && !sm.theme.to_lowercase().contains(&sm_q)
-            && !sm.justification.to_lowercase().contains(&sm_q)
-        {
-            continue;
-        }
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                draw_icon(ui, ArmIcon::Shield, 14.0, crate::ui_kit::WS_COLORS[2]);
-                ui.checkbox(&mut sm.meta.retained, "");
-                ui.text_edit_singleline(&mut sm.meta.name);
-                ui.label(lbl.t("Thème:", "Theme:"));
-                ui.add(egui::TextEdit::singleline(&mut sm.theme).desired_width(120.0));
-                let cur_st = sm.status_id.as_deref()
-                    .and_then(|id| statuses.iter().find(|s| s.meta.uuid == id))
-                    .map(|s| s.meta.name.as_str()).unwrap_or("-");
-                egui::ComboBox::from_id_salt(format!("sm_st_{idx}")).selected_text(cur_st).show_ui(ui, |ui| {
-                    for s in &statuses {
-                        ui.selectable_value(&mut sm.status_id, Some(s.meta.uuid.clone()), &s.meta.name);
-                    }
-                });
-                if ui.button("Suppr.").clicked() { del = Some(idx); }
-            });
-            ui.add(egui::TextEdit::singleline(&mut sm.justification).hint_text(lbl.t("Justification des écarts...", "Justification...")));
-        });
+    let mut sel_sm: usize = load_temp_state(ui, "ws1_sm_sel");
+    let filtered_sm: Vec<usize> = app
+        .project
+        .security_measures
+        .iter()
+        .enumerate()
+        .filter(|(_, sm)| {
+            sm_q.is_empty()
+                || sm.meta.name.to_lowercase().contains(&sm_q)
+                || sm.theme.to_lowercase().contains(&sm_q)
+                || sm.justification.to_lowercase().contains(&sm_q)
+        })
+        .map(|(i, _)| i)
+        .collect();
+
+    let mut row_op: Option<(usize, crate::ui_kit::RowAction)> = None;
+    if crate::ui_kit::delete_key_pressed(ui) && sel_sm < app.project.security_measures.len() {
+        row_op = Some((sel_sm, crate::ui_kit::RowAction::Delete));
     }
-    if let Some(i) = del { app.project.security_measures.remove(i); }
+
+    crate::ui_kit::card(ui, |ui| {
+        crate::ui_kit::data_table(ui, "ws1_sm_grid")
+            .column(egui_extras::Column::exact(36.0).resizable(false))
+            .column(egui_extras::Column::exact(40.0).resizable(false))
+            .column(egui_extras::Column::initial(64.0).at_least(48.0).resizable(true))
+            .column(egui_extras::Column::initial(220.0).at_least(120.0).resizable(true))
+            .column(egui_extras::Column::initial(145.0).at_least(90.0).resizable(true))
+            .column(egui_extras::Column::initial(145.0).at_least(95.0).resizable(true))
+            .column(egui_extras::Column::exact(68.0).resizable(true))
+            .column(egui_extras::Column::exact(68.0).resizable(true))
+            .column(egui_extras::Column::remainder().at_least(160.0))
+            .header(26.0, |mut h| {
+                crate::ui_kit::table_header_cell(&mut h, "#");
+                crate::ui_kit::table_header_cell(&mut h, "Ret.");
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Code", "Code"));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Mesure de sécurité", "Security Measure"));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Référentiel / Thème", "Standard / Theme"));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("État d'application", "Status"));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Réd. G%", "Red. S%"));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Réd. V%", "Red. L%"));
+                crate::ui_kit::table_header_cell(&mut h, lbl.t("Écarts / Justification", "Gaps / Justification"));
+            })
+            .body(|mut body| {
+                for &idx in &filtered_sm {
+                    let sm = &mut app.project.security_measures[idx];
+                    let selected = sel_sm == idx;
+                    body.row(30.0, |mut row| {
+                        let mut action = crate::ui_kit::RowAction::None;
+                        crate::ui_kit::table_index_cell_ctx(&mut row, idx + 1, selected, &mut action);
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            ui.checkbox(&mut sm.meta.retained, "");
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            if crate::ui_kit::table_text_edit(ui, &mut sm.meta.short_name, "MS").gained_focus() {
+                                sel_sm = idx;
+                            }
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            if crate::ui_kit::table_text_edit(ui, &mut sm.meta.name, "").gained_focus() {
+                                sel_sm = idx;
+                            }
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            if crate::ui_kit::table_text_edit(ui, &mut sm.theme, lbl.t("Thème...", "Theme...")).gained_focus() {
+                                sel_sm = idx;
+                            }
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            let cur_st = sm
+                                .status_id
+                                .as_deref()
+                                .and_then(|id| statuses.iter().find(|s| s.meta.uuid == id))
+                                .map(|s| s.meta.name.as_str())
+                                .unwrap_or("-");
+                            egui::ComboBox::from_id_salt(format!("sm_st_{idx}"))
+                                .width((ui.available_width() - 8.0).max(80.0))
+                                .selected_text(cur_st)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut sm.status_id, None, "-");
+                                    for s in &statuses {
+                                        ui.selectable_value(&mut sm.status_id, Some(s.meta.uuid.clone()), &s.meta.name);
+                                    }
+                                });
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            ui.add(egui::DragValue::new(&mut sm.severity_reduction).range(0..=100).suffix("%"));
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            ui.add(egui::DragValue::new(&mut sm.likelihood_reduction).range(0..=100).suffix("%"));
+                        });
+                        crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                            if crate::ui_kit::table_text_edit(ui, &mut sm.justification, lbl.t("Justification...", "Justification...")).gained_focus() {
+                                sel_sm = idx;
+                            }
+                        });
+                        if action != crate::ui_kit::RowAction::None {
+                            row_op = Some((idx, action));
+                        }
+                    });
+                }
+            });
+    });
+
+    if let Some((idx, op)) = row_op {
+        match op {
+            crate::ui_kit::RowAction::Select => sel_sm = idx,
+            crate::ui_kit::RowAction::MoveUp if idx > 0 => {
+                app.project.security_measures.swap(idx, idx - 1);
+                sel_sm = idx - 1;
+            }
+            crate::ui_kit::RowAction::MoveDown if idx + 1 < app.project.security_measures.len() => {
+                app.project.security_measures.swap(idx, idx + 1);
+                sel_sm = idx + 1;
+            }
+            crate::ui_kit::RowAction::Duplicate => {
+                let mut copy = app.project.security_measures[idx].clone();
+                copy.meta.uuid = new_id();
+                copy.meta.name = format!("{} (copie)", copy.meta.name);
+                app.project.security_measures.insert(idx + 1, copy);
+                sel_sm = idx + 1;
+            }
+            crate::ui_kit::RowAction::ToggleRetained => {
+                app.project.security_measures[idx].meta.retained = !app.project.security_measures[idx].meta.retained;
+            }
+            crate::ui_kit::RowAction::Delete => {
+                app.project.security_measures.remove(idx);
+                if sel_sm >= app.project.security_measures.len() && sel_sm > 0 {
+                    sel_sm -= 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    save_temp_state(ui, "ws1_sm_sel", sel_sm);
 
     ui.add_space(10.0);
     section_header(ui, lbl.t("Synthèse des référentiels de sécurité", "Reference Standards Synthesis"));
+    // Clean ARM 3.4 Reference Standards table: 1 editable row per SecurityMeasuresBase (no giant 500px concatenated cell!)
+    if !app.project.security_measures_bases.is_empty() {
+        let mut sel_base: usize = load_temp_state(ui, "ws1_std_sel");
+        let mut base_op: Option<(usize, crate::ui_kit::RowAction)> = None;
+        if crate::ui_kit::delete_key_pressed(ui) && sel_base < app.project.security_measures_bases.len() {
+            base_op = Some((sel_base, crate::ui_kit::RowAction::Delete));
+        }
+        let measures_snapshot: Vec<(Option<Id>, Option<Id>, bool)> = app
+            .project
+            .security_measures
+            .iter()
+            .map(|m| (m.base_id.clone(), m.status_id.clone(), !m.justification.trim().is_empty()))
+            .collect();
+
+        crate::ui_kit::card(ui, |ui| {
+            crate::ui_kit::data_table(ui, "sm_dedicated_synthesis_grid")
+                .column(egui_extras::Column::exact(36.0).resizable(false))
+                .column(egui_extras::Column::exact(40.0).resizable(false))
+                .column(egui_extras::Column::initial(230.0).at_least(120.0).resizable(true))
+                .column(egui_extras::Column::exact(70.0).resizable(true))
+                .column(egui_extras::Column::initial(165.0).at_least(110.0).resizable(true))
+                .column(egui_extras::Column::initial(220.0).at_least(120.0).resizable(true))
+                .column(egui_extras::Column::remainder().at_least(180.0))
+                .header(26.0, |mut header| {
+                    crate::ui_kit::table_header_cell(&mut header, "#");
+                    crate::ui_kit::table_header_cell(&mut header, "Ret.");
+                    crate::ui_kit::table_header_cell(&mut header, lbl.t("Nom du référentiel", "Reference Standard"));
+                    crate::ui_kit::table_header_cell(&mut header, lbl.t("Mesures", "Measures"));
+                    crate::ui_kit::table_header_cell(&mut header, lbl.t("État d'application", "Application Status"));
+                    crate::ui_kit::table_header_cell(&mut header, lbl.t("Écarts", "Gaps"));
+                    crate::ui_kit::table_header_cell(&mut header, lbl.t("Justification", "Justification"));
+                })
+                .body(|mut body| {
+                    for (idx, base) in app.project.security_measures_bases.iter_mut().enumerate() {
+                        let selected = sel_base == idx;
+                        let count = measures_snapshot
+                            .iter()
+                            .filter(|(bid, _, _)| bid.as_deref() == Some(base.meta.uuid.as_str()))
+                            .count();
+                        let gap_count = measures_snapshot
+                            .iter()
+                            .filter(|(bid, _, has_gap)| bid.as_deref() == Some(base.meta.uuid.as_str()) && *has_gap)
+                            .count();
+                        body.row(32.0, |mut row| {
+                            let mut action = crate::ui_kit::RowAction::None;
+                            crate::ui_kit::table_index_cell_ctx(&mut row, idx + 1, selected, &mut action);
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                ui.checkbox(&mut base.meta.retained, "");
+                            });
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                ui.horizontal(|ui| {
+                                    draw_icon(ui, ArmIcon::Shield, 14.0, crate::ui_kit::NAVY);
+                                    if crate::ui_kit::table_text_edit(ui, &mut base.meta.name, "").gained_focus() {
+                                        sel_base = idx;
+                                    }
+                                });
+                            });
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                ui.label(format!("{count} ({gap_count} écarts)"));
+                            });
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                let cur_st = base
+                                    .status_id
+                                    .as_deref()
+                                    .and_then(|id| statuses.iter().find(|s| s.meta.uuid == id))
+                                    .map(|s| s.meta.name.as_str())
+                                    .unwrap_or("-");
+                                egui::ComboBox::from_id_salt(format!("std_base_st_{idx}"))
+                                    .width((ui.available_width() - 8.0).max(90.0))
+                                    .selected_text(cur_st)
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(&mut base.status_id, None, "-");
+                                        for s in &statuses {
+                                            ui.selectable_value(&mut base.status_id, Some(s.meta.uuid.clone()), &s.meta.name);
+                                        }
+                                    });
+                            });
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                crate::ui_kit::table_text_edit(ui, &mut base.meta.description, lbl.t("Écarts constatés...", "Observed gaps..."));
+                            });
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                crate::ui_kit::table_text_edit(ui, &mut base.justification, lbl.t("Justification globale...", "Global justification..."));
+                            });
+                            if action != crate::ui_kit::RowAction::None {
+                                base_op = Some((idx, action));
+                            }
+                        });
+                    }
+                });
+        });
+
+        if let Some((idx, op)) = base_op {
+            match op {
+                crate::ui_kit::RowAction::Select => sel_base = idx,
+                crate::ui_kit::RowAction::MoveUp if idx > 0 => {
+                    app.project.security_measures_bases.swap(idx, idx - 1);
+                    sel_base = idx - 1;
+                }
+                crate::ui_kit::RowAction::MoveDown if idx + 1 < app.project.security_measures_bases.len() => {
+                    app.project.security_measures_bases.swap(idx, idx + 1);
+                    sel_base = idx + 1;
+                }
+                crate::ui_kit::RowAction::ToggleRetained => {
+                    app.project.security_measures_bases[idx].meta.retained =
+                        !app.project.security_measures_bases[idx].meta.retained;
+                }
+                crate::ui_kit::RowAction::Delete => {
+                    app.project.security_measures_bases.remove(idx);
+                    if sel_base >= app.project.security_measures_bases.len() && sel_base > 0 {
+                        sel_base -= 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        save_temp_state(ui, "ws1_std_sel", sel_base);
+        return;
+    }
+
     if app.project.security_measures.is_empty() {
         ui.label(lbl.t("Aucune mesure de sécurité définie.", "No security measures defined."));
     } else {
@@ -2236,6 +2455,125 @@ fn show_standards_synthesis(app: &mut ArmApp, ui: &mut egui::Ui, lbl: &Labels) {
         .scale(ScaleKind::Status)
         .map(|s| s.items.clone())
         .unwrap_or_default();
+
+    // Clean ARM 3.4 Reference Standards table: 1 editable row per SecurityMeasuresBase (no giant 500px concatenated cell!)
+    if !app.project.security_measures_bases.is_empty() {
+        let mut sel_base: usize = load_temp_state(ui, "ws1_std_sel");
+        let mut base_op: Option<(usize, crate::ui_kit::RowAction)> = None;
+        if crate::ui_kit::delete_key_pressed(ui) && sel_base < app.project.security_measures_bases.len() {
+            base_op = Some((sel_base, crate::ui_kit::RowAction::Delete));
+        }
+        let measures_snapshot: Vec<(Option<Id>, Option<Id>, bool)> = app
+            .project
+            .security_measures
+            .iter()
+            .map(|m| (m.base_id.clone(), m.status_id.clone(), !m.justification.trim().is_empty()))
+            .collect();
+
+        crate::ui_kit::card(ui, |ui| {
+            crate::ui_kit::data_table(ui, "sm_dedicated_synthesis_grid")
+                .column(egui_extras::Column::exact(36.0).resizable(false))
+                .column(egui_extras::Column::exact(40.0).resizable(false))
+                .column(egui_extras::Column::initial(230.0).at_least(120.0).resizable(true))
+                .column(egui_extras::Column::exact(70.0).resizable(true))
+                .column(egui_extras::Column::initial(165.0).at_least(110.0).resizable(true))
+                .column(egui_extras::Column::initial(220.0).at_least(120.0).resizable(true))
+                .column(egui_extras::Column::remainder().at_least(180.0))
+                .header(26.0, |mut header| {
+                    crate::ui_kit::table_header_cell(&mut header, "#");
+                    crate::ui_kit::table_header_cell(&mut header, "Ret.");
+                    crate::ui_kit::table_header_cell(&mut header, lbl.t("Nom du référentiel", "Reference Standard"));
+                    crate::ui_kit::table_header_cell(&mut header, lbl.t("Mesures", "Measures"));
+                    crate::ui_kit::table_header_cell(&mut header, lbl.t("État d'application", "Application Status"));
+                    crate::ui_kit::table_header_cell(&mut header, lbl.t("Écarts", "Gaps"));
+                    crate::ui_kit::table_header_cell(&mut header, lbl.t("Justification", "Justification"));
+                })
+                .body(|mut body| {
+                    for (idx, base) in app.project.security_measures_bases.iter_mut().enumerate() {
+                        let selected = sel_base == idx;
+                        let count = measures_snapshot
+                            .iter()
+                            .filter(|(bid, _, _)| bid.as_deref() == Some(base.meta.uuid.as_str()))
+                            .count();
+                        let gap_count = measures_snapshot
+                            .iter()
+                            .filter(|(bid, _, has_gap)| bid.as_deref() == Some(base.meta.uuid.as_str()) && *has_gap)
+                            .count();
+                        body.row(32.0, |mut row| {
+                            let mut action = crate::ui_kit::RowAction::None;
+                            crate::ui_kit::table_index_cell_ctx(&mut row, idx + 1, selected, &mut action);
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                ui.checkbox(&mut base.meta.retained, "");
+                            });
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                ui.horizontal(|ui| {
+                                    draw_icon(ui, ArmIcon::Shield, 14.0, crate::ui_kit::NAVY);
+                                    if crate::ui_kit::table_text_edit(ui, &mut base.meta.name, "").gained_focus() {
+                                        sel_base = idx;
+                                    }
+                                });
+                            });
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                ui.label(format!("{count} ({gap_count} écarts)"));
+                            });
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                let cur_st = base
+                                    .status_id
+                                    .as_deref()
+                                    .and_then(|id| statuses.iter().find(|s| s.meta.uuid == id))
+                                    .map(|s| s.meta.name.as_str())
+                                    .unwrap_or("-");
+                                egui::ComboBox::from_id_salt(format!("std_base_st_{idx}"))
+                                    .width((ui.available_width() - 8.0).max(90.0))
+                                    .selected_text(cur_st)
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(&mut base.status_id, None, "-");
+                                        for s in &statuses {
+                                            ui.selectable_value(&mut base.status_id, Some(s.meta.uuid.clone()), &s.meta.name);
+                                        }
+                                    });
+                            });
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                crate::ui_kit::table_text_edit(ui, &mut base.meta.description, lbl.t("Écarts constatés...", "Observed gaps..."));
+                            });
+                            crate::ui_kit::table_cell_ctx(&mut row, selected, &mut action, |ui| {
+                                crate::ui_kit::table_text_edit(ui, &mut base.justification, lbl.t("Justification globale...", "Global justification..."));
+                            });
+                            if action != crate::ui_kit::RowAction::None {
+                                base_op = Some((idx, action));
+                            }
+                        });
+                    }
+                });
+        });
+
+        if let Some((idx, op)) = base_op {
+            match op {
+                crate::ui_kit::RowAction::Select => sel_base = idx,
+                crate::ui_kit::RowAction::MoveUp if idx > 0 => {
+                    app.project.security_measures_bases.swap(idx, idx - 1);
+                    sel_base = idx - 1;
+                }
+                crate::ui_kit::RowAction::MoveDown if idx + 1 < app.project.security_measures_bases.len() => {
+                    app.project.security_measures_bases.swap(idx, idx + 1);
+                    sel_base = idx + 1;
+                }
+                crate::ui_kit::RowAction::ToggleRetained => {
+                    app.project.security_measures_bases[idx].meta.retained =
+                        !app.project.security_measures_bases[idx].meta.retained;
+                }
+                crate::ui_kit::RowAction::Delete => {
+                    app.project.security_measures_bases.remove(idx);
+                    if sel_base >= app.project.security_measures_bases.len() && sel_base > 0 {
+                        sel_base -= 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        save_temp_state(ui, "ws1_std_sel", sel_base);
+        return;
+    }
 
     if app.project.security_measures.is_empty() {
         crate::ui_kit::card(ui, |ui| {

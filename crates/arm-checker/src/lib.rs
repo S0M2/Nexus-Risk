@@ -22,12 +22,16 @@ pub struct CheckProblem {
 pub fn run_all_checks(project: &Project) -> Vec<CheckProblem> {
     let mut out = Vec::new();
     check_minimum_data(project, &mut out);
+    check_required_elements(project, &mut out);
+    check_unconfigured_scales(project, &mut out);
     check_expo_cyber_scales(project, &mut out);
     check_evaluations(project, &mut out);
     check_duplications(project, &mut out);
     check_roto_justifications(project, &mut out);
     check_stakeholders_justifications(project, &mut out);
     check_scenarios_justifications(project, &mut out);
+    check_rtp_data(project, &mut out);
+    check_residual_risks(project, &mut out);
     out
 }
 
@@ -410,5 +414,182 @@ fn check_scenarios_justifications(p: &Project, out: &mut Vec<CheckProblem>) {
                 .into(),
             });
         }
+    }
+}
+
+fn check_required_elements(p: &Project, out: &mut Vec<CheckProblem>) {
+    let is_en = p.language == Language::En;
+    let checker_name = if is_en { "Required Links & Orphans" } else { "Liens requis & Orphelins" };
+
+    for ba in &p.business_assets {
+        if ba.meta.retained && ba.supporting_asset_ids.is_empty() {
+            out.push(CheckProblem {
+                checker_id: "RequiredElementsChecker".into(),
+                checker_name: checker_name.into(),
+                severity: CheckSeverity::Warning,
+                workshop: 1,
+                target_name: ba.meta.name.clone(),
+                message: if is_en {
+                    "Business asset has no linked supporting asset"
+                } else {
+                    "Valeur métier sans bien support associé"
+                }
+                .into(),
+            });
+        }
+        let has_fe = p.feared_events.iter().any(|fe| fe.target_ids.contains(&ba.meta.uuid));
+        if ba.meta.retained && !has_fe {
+            out.push(CheckProblem {
+                checker_id: "RequiredElementsChecker".into(),
+                checker_name: checker_name.into(),
+                severity: CheckSeverity::Info,
+                workshop: 1,
+                target_name: ba.meta.name.clone(),
+                message: if is_en {
+                    "Business asset has no associated feared event"
+                } else {
+                    "Valeur métier sans événement redouté associé"
+                }
+                .into(),
+            });
+        }
+    }
+    for fe in &p.feared_events {
+        if fe.meta.retained && fe.target_ids.is_empty() {
+            out.push(CheckProblem {
+                checker_id: "RequiredElementsChecker".into(),
+                checker_name: checker_name.into(),
+                severity: CheckSeverity::Warning,
+                workshop: 1,
+                target_name: fe.meta.name.clone(),
+                message: if is_en {
+                    "Feared event is not linked to any business asset"
+                } else {
+                    "Événement redouté non relié à une valeur métier"
+                }
+                .into(),
+            });
+        }
+    }
+}
+
+fn check_unconfigured_scales(p: &Project, out: &mut Vec<CheckProblem>) {
+    let is_en = p.language == Language::En;
+    let count = p.scales.values().filter(|s| Project::is_placeholder_scale(s)).count();
+    if count > 0 {
+        out.push(CheckProblem {
+            checker_id: "ScalesConfigurationChecker".into(),
+            checker_name: if is_en { "Scales & Matrices" } else { "Échelles & Matrices" }.into(),
+            severity: CheckSeverity::Warning,
+            workshop: 0,
+            target_name: if is_en { "Unconfigured scales" } else { "Échelles non configurées" }.into(),
+            message: if is_en {
+                format!("{count} scale(s) only have 1 placeholder item (open Scales & Matrices to initialize)")
+            } else {
+                format!("{count} échelle(s) sont encore à 1 niveau par défaut (ouvrez Échelles & Matrices pour initialiser)")
+            },
+        });
+    }
+}
+
+fn check_rtp_data(p: &Project, out: &mut Vec<CheckProblem>) {
+    let is_en = p.language == Language::En;
+    let checker_name = if is_en { "Risk Treatment Plan (RTP)" } else { "Plan de traitement du risque (PTR)" };
+    for rtp in &p.rtp_items {
+        if !rtp.meta.retained {
+            continue;
+        }
+        if rtp.risk_scenario_ids.is_empty() {
+            out.push(CheckProblem {
+                checker_id: "RTPDataChecker".into(),
+                checker_name: checker_name.into(),
+                severity: CheckSeverity::Warning,
+                workshop: 5,
+                target_name: rtp.meta.name.clone(),
+                message: if is_en {
+                    "RTP item is not linked to any risk scenario"
+                } else {
+                    "Action PTR non reliée à un scénario de risque"
+                }
+                .into(),
+            });
+        }
+        if rtp.due_date_id.is_none() || rtp.depositary_ids.is_empty() {
+            out.push(CheckProblem {
+                checker_id: "RTPDataChecker".into(),
+                checker_name: checker_name.into(),
+                severity: CheckSeverity::Info,
+                workshop: 5,
+                target_name: rtp.meta.name.clone(),
+                message: if is_en {
+                    "RTP item is missing owner or due date"
+                } else {
+                    "Action PTR sans responsable ou sans échéance"
+                }
+                .into(),
+            });
+        }
+    }
+}
+
+fn check_residual_risks(p: &Project, out: &mut Vec<CheckProblem>) {
+    let is_en = p.language == Language::En;
+    let checker_name = if is_en { "Residual Risks Coherence" } else { "Cohérence des risques résiduels" };
+    let rl_scale = match p.scale(ScaleKind::RiskLevel) {
+        Some(s) => s,
+        None => return,
+    };
+    for ss in &p.strategic_scenarios {
+        for rs in &ss.risk_scenarios {
+            let init_lvl = rs
+                .retained_risk_level_id
+                .as_deref()
+                .and_then(|id| rl_scale.find(id))
+                .map(|i| i.level);
+            let res_lvl = rs
+                .residual_evaluations
+                .get("default")
+                .and_then(|e| e.residual_risk_level_id.as_deref())
+                .and_then(|id| rl_scale.find(id))
+                .map(|i| i.level);
+            if let (Some(i), Some(r)) = (init_lvl, res_lvl) {
+                if r > i {
+                    out.push(CheckProblem {
+                        checker_id: "ResidualRisksChecker".into(),
+                        checker_name: checker_name.into(),
+                        severity: CheckSeverity::Error,
+                        workshop: 5,
+                        target_name: rs.meta.name.clone(),
+                        message: if is_en {
+                            "Residual risk level exceeds initial risk level"
+                        } else {
+                            "Le niveau de risque résiduel est supérieur au risque initial"
+                        }
+                        .into(),
+                    });
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_checker_detects_orphans_and_rtp_issues() {
+        let mut p = defaults::new_project("CheckTest", ProjectProfile::EbiosRmFr);
+        p.business_assets.push(BusinessAsset {
+            meta: NamedItem::new("BA Orpheline"),
+            ..Default::default()
+        });
+        p.rtp_items.push(RTPItem {
+            meta: NamedItem::new("Action sans lien"),
+            ..Default::default()
+        });
+        let problems = run_all_checks(&p);
+        assert!(problems.iter().any(|x| x.checker_id == "RequiredElementsChecker"));
+        assert!(problems.iter().any(|x| x.checker_id == "RTPDataChecker"));
     }
 }
